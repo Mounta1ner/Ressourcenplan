@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ressourcenplan Vorarlberg – Spital-Schichtplaner</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Client-Side Export Libraries (Excel & Bild) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="cache-banner" role="alert">
+    <strong>Lokaler Speicherhinweis:</strong> Alle Daten werden ausschließlich lokal in diesem Browser gespeichert. Das Löschen des Browser-Caches bzw. der Websitedaten entfernt alle Einstellungen, Mitarbeiter und Pläne unwiderruflich. Bitte regelmäßig ein JSON-Backup exportieren.
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>Ressourcenplan <span class="badge">Vorarlberg</span></h1>
+      <span class="subtitle">KA-AZG & Spital-Schichtplanung (Client-Side)</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnExportJson" class="btn btn-secondary">JSON-Backup speichern</button>
+      <label class="btn btn-secondary file-label">
+        JSON importieren
+        <input type="file" id="inputImportJson" accept=".json" hidden />
+      </label>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Hauptnavigation">
+    <button class="tab active" data-tab="plan">Dienstplan</button>
+    <button class="tab" data-tab="employees">Mitarbeiter</button>
+    <button class="tab" data-tab="admin">Admin & Regeln</button>
+    <button class="tab" data-tab="reports">Auswertung & Verrechnung</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: DIENSTPLAN -->
+    <section id="tab-plan" class="tab-panel active">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <label>
+            Spital:
+            <select id="planHospitalSelect"></select>
+          </label>
+          <label>
+            Monat:
+            <input type="month" id="planMonthInput" />
+          </label>
+        </div>
+        <div class="toolbar-group">
+          <button id="btnExportPng" class="btn btn-accent">Plan als Bild (.png)</button>
+          <button id="btnExportXlsx" class="btn btn-primary">Plan als Excel (.xlsx)</button>
+        </div>
+      </div>
+
+      <details class="card accordion" open>
+        <summary>Neuen Dienst / Abwesenheit eintragen</summary>
+        <form id="shiftForm" class="form-grid">
+          <label>Datum <input type="date" id="shiftDate" required /></label>
+          <label>Mitarbeiter <select id="shiftEmployee" required></select></label>
+          <label>Einsatz-Spital <select id="shiftHospital" required></select></label>
+          <label>
+            Typ
+            <select id="shiftType">
+              <option value="normal">Normaldienst</option>
+              <option value="24h">24h-Dienst (verlängert)</option>
+              <option value="rufbereitschaft">Rufbereitschaft</option>
+              <option value="urlaub">Urlaub</option>
+              <option value="za">Zeitausgleich (ZA)</option>
+              <option value="krankenstand">Krankenstand</option>
+            </select>
+          </label>
+          <label>Beginn <input type="time" id="shiftStart" value="07:30" required /></label>
+          <label>Ende <input type="time" id="shiftEnd" value="16:00" required /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Eintragen</button>
+          </div>
+        </form>
+        <div id="shiftValidationMsg" class="validation-msg"></div>
+      </details>
+
+      <div id="planExportArea" class="card">
+        <div class="card-header">
+          <h2 id="planTitle">Monatsplan</h2>
+          <div class="legend">
+            <span class="pill pill-ok">Ziel erreicht</span>
+            <span class="pill pill-warn">Unter Ziel</span>
+            <span class="pill pill-loan">Verleihung</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="planTable">
+            <thead>
+              <tr>
+                <th>Datum</th>
+                <th>Wochentag</th>
+                <th>Eingetragene Dienste</th>
+                <th>Ziel-Belegung (Zeitfenster)</th>
+              </tr>
+            </thead>
+            <tbody id="planTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MITARBEITER -->
+    <section id="tab-employees" class="tab-panel">
+      <div class="card">
+        <h2>Mitarbeiter anlegen / bearbeiten</h2>
+        <form id="employeeForm" class="form-grid">
+          <input type="hidden" id="empId" />
+          <label>Name <input type="text" id="empName" placeholder="z. B. Dr. Anna Muster" required /></label>
+          <label>Kürzel <input type="text" id="empShort" placeholder="z. B. AM" maxlength="6" required /></label>
+          <label>Stammhaus <select id="empHospital" required></select></label>
+          <label>
+            Job Description / Stellentyp
+            <input type="text" id="empJob" list="jobTypesList" placeholder="z. B. Facharzt, DGKP" required />
+            <datalist id="jobTypesList">
+              <option value="Facharzt"></option>
+              <option value="Assistenzarzt"></option>
+              <option value="DGKP"></option>
+              <option value="PFA"></option>
+            </datalist>
+          </label>
+          <label>Anstellung (%) <input type="number" id="empPercent" min="10" max="100" value="100" required /></label>
+          <label>Soll-Stunden / Monat <input type="number" id="empMonthlyHours" min="10" max="260" step="0.5" value="173" required /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Speichern</button>
+            <button type="button" id="btnResetEmpForm" class="btn btn-secondary">Abbrechen</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Angelegte Mitarbeiter</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Kürzel</th>
+                <th>Name</th>
+                <th>Stammhaus</th>
+                <th>Stellentyp</th>
+                <th>Anstellung</th>
+                <th>Soll-Std./Monat</th>
+                <th>Aktionen</th>
+              </tr>
+            </thead>
+            <tbody id="employeeTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ADMIN & REGELN -->
+    <section id="tab-admin" class="tab-panel">
+      <details class="card accordion" open>
+        <summary>KA-AZG, Durchrechnung & Faktor 1,5 Einstellungen</summary>
+        <form id="rulesForm" class="form-grid">
+          <label>Max. Ø Wochenstunden (KA-AZG) <input type="number" id="ruleAvgMax" min="20" max="60" /></label>
+          <label>Max. Einzelwoche (Std.) <input type="number" id="ruleSingleMax" min="40" max="72" /></label>
+          <label>Durchrechnungszeitraum (Wochen) <input type="number" id="ruleCalcWeeks" min="1" max="52" /></label>
+          <label>
+            Wochenstart (Durchrechnung)
+            <select id="ruleWeekStart">
+              <option value="1">Montag</option>
+              <option value="0">Sonntag</option>
+              <option value="6">Samstag</option>
+            </select>
+          </label>
+          <label>Tägliche Mindestruhezeit (Std.) <input type="number" id="ruleDailyRest" min="8" max="24" /></label>
+          <label>Ruhezeit nach 24h-Dienst (Std.) <input type="number" id="rulePost24Rest" min="11" max="48" /></label>
+          <label>Wöchentliche Ruhezeit (Std.) <input type="number" id="ruleWeeklyRest" min="24" max="48" /></label>
+          <label>Nachtfenster Beginn <input type="time" id="ruleNightStart" /></label>
+          <label>Nachtfenster Ende <input type="time" id="ruleNightEnd" /></label>
+          <label>Faktor Nacht / Wochenende / Feiertag <input type="number" id="ruleFactorSpecial" step="0.1" min="1" max="2.5" /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Regeln speichern</button>
+          </div>
+        </form>
+      </details>
+
+      <details class="card accordion" open>
+        <summary>Zeitfenster & Ziel-Belegung je Wochentag (inkl. Wochenende)</summary>
+        <form id="slotForm" class="form-grid">
+          <label>Spital <select id="slotHospital" required></select></label>
+          <label>
+            Wochentag
+            <select id="slotWeekday">
+              <option value="1">Montag</option>
+              <option value="2">Dienstag</option>
+              <option value="3">Mittwoch</option>
+              <option value="4">Donnerstag</option>
+              <option value="5">Freitag</option>
+              <option value="6">Samstag</option>
+              <option value="0">Sonntag</option>
+            </select>
+          </label>
+          <label>Zeitfenster-Name <input type="text" id="slotName" placeholder="z. B. Tagdienst / Nacht" required /></label>
+          <label>Von <input type="time" id="slotStart" value="07:30" required /></label>
+          <label>Bis <input type="time" id="slotEnd" value="16:00" required /></label>
+          <label>Stellentyp <input type="text" id="slotJobType" list="jobTypesList" value="Facharzt" required /></label>
+          <label>Ziel-Besetzung (Anzahl) <input type="number" id="slotTarget" min="1" max="50" value="1" required /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Zeitfenster hinzufügen</button>
+          </div>
+        </form>
+        <div class="table-wrap" style="margin-top: 1rem;">
+          <table>
+            <thead>
+              <tr>
+                <th>Spital</th>
+                <th>Wochentag</th>
+                <th>Zeitfenster</th>
+                <th>Stellentyp</th>
+                <th>Ziel</th>
+                <th>Aktion</th>
+              </tr>
+            </thead>
+            <tbody id="slotTableBody"></tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="card accordion">
+        <summary>Spitäler verwalten</summary>
+        <form id="hospitalForm" class="form-grid">
+          <label>Neues Spital <input type="text" id="newHospitalName" placeholder="z. B. LKH Feldkirch" required /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Spital hinzufügen</button>
+          </div>
+        </form>
+        <ul id="hospitalList" class="chip-list"></ul>
+      </details>
+    </section>
+
+    <!-- TAB 4: AUSWERTUNG & VERRECHNUNG -->
+    <section id="tab-reports" class="tab-panel">
+      <div class="card">
+        <h2>Mitarbeiter-Monatsübersicht (Soll / Ist / 1,5x Wertung)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mitarbeiter</th>
+                <th>Stammhaus</th>
+                <th>Soll (Monat)</th>
+                <th>Ist KA-AZG (1,0x)</th>
+                <th>Wertungszeit (inkl. 1,5x)</th>
+                <th>Differenz</th>
+                <th>Urlaub / ZA</th>
+              </tr>
+            </thead>
+            <tbody id="reportEmpBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Verrechnungsbericht (Verleihung zwischen Spitälern)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Datum</th>
+                <th>Mitarbeiter</th>
+                <th>Stammhaus</th>
+                <th>Einsatz-Spital</th>
+                <th>KA-AZG Std.</th>
+                <th>Verrechnungs-Std. (inkl. 1,5x)</th>
+              </tr>
+            </thead>
+            <tbody id="reportLoanBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Ressourcenplan Vorarlberg · Lokale Speicherung im Browser (kein Server-Upload)</span>
+    <button id="btnResetDemo" class="btn-link">Auf Demo-Daten zurücksetzen</button>
+  </footer>
+</body>
+</html>
