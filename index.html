@@ -34,7 +34,7 @@
           <span class="badge">Vorarlberg</span>
           <span id="topbarEnvBadge" class="badge-env">LIVE</span>
         </h1>
-        <span class="subtitle">KA-AZG &amp; Spital-Schichtplanung · v2.1 Client-Side Prototyp</span>
+        <span class="subtitle">KA-AZG &amp; Spital-Schichtplanung · v2.2 Client-Side Prototyp</span>
       </div>
     </div>
 
@@ -419,14 +419,14 @@
             Monat
             <select id="planMonthInput"></select>
           </label>
-          <label>
-            Ansicht
-            <select id="planViewMode">
-              <option value="month">Monatsansicht (Tagesliste)</option>
-              <option value="calendar_weeks">Kalenderwochen (1 Woche/Zeile)</option>
-              <option value="week">Einzelwoche (Detail)</option>
-            </select>
-          </label>
+          <div style="display:flex;flex-direction:column;gap:0.28rem;">
+            <span style="font-size:0.8rem;font-weight:600;color:var(--text-soft);">Ansicht</span>
+            <div class="segmented" role="group" aria-label="Dienstplan-Ansicht wählen">
+              <button type="button" data-plan-view="calendar_weeks" title="1 Kalenderwoche pro Zeile (Mo–So), so viele Zeilen wie für das Monat nötig">▦ Kalenderwochen</button>
+              <button type="button" data-plan-view="month" class="active" title="1 Tag pro Zeile (detaillierte Tagesliste)">☰ Tagesliste</button>
+              <button type="button" data-plan-view="week" title="Einzelne Woche im Detail">◫ Einzelwoche</button>
+            </div>
+          </div>
           <label id="planWeekWrap" hidden>
             Woche
             <select id="planWeekSelect"></select>
@@ -470,7 +470,7 @@
 
       <!-- Mitarbeiter mit offenen Soll-Stunden -->
       <details id="openHoursCard" class="card accordion" hidden>
-        <summary>Mitarbeiter mit noch offenen Soll-Stunden im Monat (<span id="openHoursCount">0</span>)</summary>
+        <summary><span>Mitarbeiter mit noch offenen Soll-Stunden im Monat (<strong id="openHoursCount">0</strong>)</span></summary>
         <div class="accordion-body">
           <p class="sub-note" style="margin-top:0;">Berücksichtigt die automatische Feiertags-Sollreduktion (AT/Vorarlberg). Klick auf einen Mitarbeiter übernimmt ihn direkt ins Dienst-Formular.</p>
           <div id="openHoursList" class="open-hours-grid"></div>
@@ -554,11 +554,16 @@
       <!-- Exportierbare Dienstplan-Karte -->
       <div id="planExportArea" class="card">
         <div class="card-header">
-          <div class="flex-row" style="gap:0.9rem;align-items:center;">
+          <div class="flex-row" style="gap:0.85rem;align-items:center;">
             <div class="month-stepper" data-export-hide>
               <button type="button" id="btnPlanPrevMonth" class="btn btn-sm btn-secondary" title="Vorheriger Monat">◀</button>
               <span id="planMonthDisplay" class="month-stepper-label">–</span>
               <button type="button" id="btnPlanNextMonth" class="btn btn-sm btn-secondary" title="Nächster Monat">▶</button>
+            </div>
+            <div class="segmented" role="group" aria-label="Schnell-Umschalter Ansicht" data-export-hide>
+              <button type="button" data-plan-view="calendar_weeks" title="1 Kalenderwoche pro Zeile (Mo–So)">▦ Kalenderwochen</button>
+              <button type="button" data-plan-view="month" class="active" title="1 Tag pro Zeile">☰ Tagesliste</button>
+              <button type="button" data-plan-view="week" title="Einzelne Woche">◫ Woche</button>
             </div>
             <div>
               <h2 id="planTitle">Monatsplan</h2>
@@ -1148,7 +1153,7 @@
   </main>
 
   <footer class="footer">
-    <span>Ressourcenplan Vorarlberg v2.1 · 100 % Client-Side auf GitHub Pages · Keine Server-Übertragung</span>
+    <span>Ressourcenplan Vorarlberg v2.2 · 100 % Client-Side auf GitHub Pages · Keine Server-Übertragung</span>
     <span id="footerEnvInfo">Aktive Umgebung: LIVE</span>
   </footer>
 

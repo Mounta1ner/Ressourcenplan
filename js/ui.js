@@ -63,6 +63,7 @@ import {
 // UI-Sitzungszustand
 let activeTab = "plan";
 let selectedMonth = store.env === "test" ? DEFAULT_TEST_MONTH : getCurrentYearMonth();
+let planViewMode = "month"; // "calendar_weeks" | "month" | "week"
 let planFilter = "all"; // "all" | "gaps" | "over" | "conflicts"
 let lastAutoProposal = null;
 let activeDetailShiftId = null;
@@ -360,8 +361,15 @@ function bindGlobalEvents() {
 
   $("reqRoleFilter").addEventListener("change", renderRequestsTab);
 
-  $("planViewMode").addEventListener("change", () => {
-    const isWeek = $("planViewMode").value === "week";
+  // Ansichts-Umschalter (Kalenderwochen / Tagesliste / Einzelwoche – synchron in Toolbar & Plan-Kopf)
+  document.addEventListener("click", e => {
+    const viewBtn = e.target.closest("[data-plan-view]");
+    if (!viewBtn) return;
+    planViewMode = viewBtn.dataset.planView;
+    document.querySelectorAll("[data-plan-view]").forEach(b => {
+      b.classList.toggle("active", b.dataset.planView === planViewMode);
+    });
+    const isWeek = planViewMode === "week";
     $("planWeekWrap").hidden = !isWeek;
     if (isWeek) populateWeekSelect();
     renderPlan();
@@ -1797,7 +1805,7 @@ function renderPlan() {
     <span class="pill pill-info">${escapeHtml(modeLabel)}</span>
   `;
 
-  const viewMode = $("planViewMode").value;
+  const viewMode = planViewMode;
   const isWeekView = viewMode === "week";
   const isCalWeekView = viewMode === "calendar_weeks";
   let dates = getMonthDates(ym);
@@ -1818,13 +1826,95 @@ function renderPlan() {
     ? `Anonymisierte Verbund-Ansicht für fremdes Spital – nur Ressourcen-Salden je Rolle (+ / ±0 / −), keine Personendaten`
     : `Physisch verfügbares Personal inkl. Verleihungen · Klick auf KPI-Karten filtert Gaps / Überschuss / Konflikte`;
 
-  // Wenn Fremdspital: Datenschutz-Ansicht rendern!
+  // Wenn Fremdspital: Datenschutz-Ansicht rendern (inkl. Kalenderwochen-Raster!)
   if (isForeign) {
-    $("planActiveFilterBar").hidden = true;
     const avail = computeCrossHospitalAvailability(store.state, ym, adminHospId);
     const hospAvail = avail.hospitals.find(h => h.hospitalId === hospId);
+    const dayByDate = new Map((hospAvail?.days || []).map(d => [d.date, d]));
     const dateSet = new Set(dates);
     const visibleDays = (hospAvail?.days || []).filter(d => dateSet.has(d.date));
+
+    let foreignUnder = 0, foreignOver = 0;
+    for (const d of visibleDays) {
+      if (d.slots.some(s => s.status === "under")) foreignUnder++;
+      if (d.slots.some(s => s.status === "over")) foreignOver++;
+    }
+    const foreignMatches = d => {
+      if (!d) return false;
+      if (planFilter === "gaps") return d.slots.some(s => s.status === "under");
+      if (planFilter === "over") return d.slots.some(s => s.status === "over");
+      return true;
+    };
+    const filteredDays = visibleDays.filter(foreignMatches);
+    const filterLabel = planFilter === "gaps" ? "Bedarf / Gaps (−)" : planFilter === "over" ? "Überschuss (+)" : "";
+    $("planActiveFilterBar").hidden = !filterLabel;
+    if (filterLabel) $("planActiveFilterText").textContent = `Aktiver Filter: ${filterLabel} (${filteredDays.length} Tag(e))`;
+
+    $("planKpiGrid").innerHTML = `
+      <div class="kpi-card">
+        <span class="kpi-label">Ansichtsmodus</span>
+        <span class="kpi-value">Anonym</span>
+        <span class="kpi-sub">Fremdspital (keine Namen)</span>
+      </div>
+      <div class="kpi-card kpi-ok kpi-clickable ${planFilter === "over" ? "kpi-active" : ""}" data-kpi-filter="over" title="Klicken zum Filtern">
+        <span class="kpi-label">Tage mit Überschuss (+)</span>
+        <span class="kpi-value">${foreignOver}</span>
+        <span class="kpi-sub">klicken zum Filtern</span>
+      </div>
+      <div class="kpi-card ${foreignUnder > 0 ? "kpi-warn" : "kpi-ok"} kpi-clickable ${planFilter === "gaps" ? "kpi-active" : ""}" data-kpi-filter="gaps" title="Klicken zum Filtern">
+        <span class="kpi-label">Tage mit Bedarf (−)</span>
+        <span class="kpi-value">${foreignUnder}</span>
+        <span class="kpi-sub">klicken zum Filtern</span>
+      </div>
+    `;
+
+    if (isCalWeekView) {
+      const calWeeks = getCalendarWeeksForMonth(ym);
+      $("planTableHead").innerHTML = `
+        <tr>
+          <th style="width:82px;">KW</th>
+          <th>Mo</th><th>Di</th><th>Mi</th><th>Do</th><th>Fr</th><th>Sa</th><th>So</th>
+        </tr>
+      `;
+      $("planTableBody").innerHTML = calWeeks
+        .map(cw => {
+          const tds = cw.dates
+            .map(dateStr => {
+              const isOutside = !dateStr.startsWith(ym);
+              const wd = parseLocalDate(dateStr).getDay();
+              const isWe = wd === 0 || wd === 6;
+              const hol = getHolidayInfo(dateStr, store.state.customHolidays || []);
+              const d = dayByDate.get(dateStr);
+              const cls = ["cal-cell"];
+              if (isOutside) cls.push("cal-outside");
+              else if (hol.isHoliday) cls.push("cal-holiday");
+              else if (isWe) cls.push("cal-weekend");
+              if (planFilter !== "all" && !isOutside) cls.push(foreignMatches(d) ? "cal-match" : "cal-dimmed");
+
+              const badges = (d?.slots || [])
+                .map(sl => {
+                  const diffStr = sl.diff > 0 ? `+${sl.diff}` : sl.diff < 0 ? `${sl.diff}` : "±0";
+                  const pCls = sl.status === "over" ? "pill-over" : sl.status === "under" ? "pill-warn" : "pill-ok";
+                  return `<span class="pill ${pCls}" title="${escapeHtml(sl.role)}: ${diffStr}, Springer frei: ${sl.freePoolCount}">${escapeHtml(sl.role.split(" ")[0])} <strong>${diffStr}</strong> (P:${sl.freePoolCount})</span>`;
+                })
+                .join("");
+
+              return `
+                <td class="${cls.join(" ")}">
+                  <div class="cal-day-head">
+                    <strong>${escapeHtml(formatDateShortDE(dateStr))}</strong>
+                    ${hol.isHoliday ? `<span class="holiday-badge" style="margin:0;">FT</span>` : ""}
+                  </div>
+                  <div class="cal-slots">${badges || `<span class="muted" style="font-size:0.7rem;">–</span>`}</div>
+                </td>
+              `;
+            })
+            .join("");
+          return `<tr><td class="cal-kw-cell">KW ${cw.isoWeek}<span class="cal-kw-sub">${escapeHtml(formatDateShortDE(cw.startYmd))}–${escapeHtml(formatDateShortDE(cw.endYmd))}</span></td>${tds}</tr>`;
+        })
+        .join("");
+      return;
+    }
 
     $("planTableHead").innerHTML = `
       <tr>
@@ -1834,22 +1924,6 @@ function renderPlan() {
         <th style="width:200px;">Aktion</th>
       </tr>
     `;
-    planTableEl.classList.remove("cal-grid-table");
-
-    let foreignUnder = 0, foreignOver = 0;
-    const filteredDays = visibleDays.filter(d => {
-      if (planFilter === "gaps") return d.slots.some(s => s.status === "under");
-      if (planFilter === "over") return d.slots.some(s => s.status === "over");
-      return true;
-    });
-    for (const d of visibleDays) {
-      if (d.slots.some(s => s.status === "under")) foreignUnder++;
-      if (d.slots.some(s => s.status === "over")) foreignOver++;
-    }
-
-    const filterLabel = planFilter === "gaps" ? "Bedarf / Gaps (−)" : planFilter === "over" ? "Überschuss (+)" : "";
-    $("planActiveFilterBar").hidden = !filterLabel;
-    if (filterLabel) $("planActiveFilterText").textContent = `Aktiver Filter: ${filterLabel} (${filteredDays.length} Tag(e))`;
 
     $("planTableBody").innerHTML = filteredDays.length
       ? filteredDays
@@ -1890,24 +1964,6 @@ function renderPlan() {
           })
           .join("")
       : `<tr><td colspan="4" class="muted">Keine Tage entsprechen dem aktuellen Filter.</td></tr>`;
-
-    $("planKpiGrid").innerHTML = `
-      <div class="kpi-card">
-        <span class="kpi-label">Ansichtsmodus</span>
-        <span class="kpi-value">Anonym</span>
-        <span class="kpi-sub">Fremdspital (keine Namen)</span>
-      </div>
-      <div class="kpi-card kpi-ok kpi-clickable ${planFilter === "over" ? "kpi-active" : ""}" data-kpi-filter="over" title="Klicken zum Filtern">
-        <span class="kpi-label">Tage mit Überschuss (+)</span>
-        <span class="kpi-value">${foreignOver}</span>
-        <span class="kpi-sub">klicken zum Filtern</span>
-      </div>
-      <div class="kpi-card ${foreignUnder > 0 ? "kpi-warn" : "kpi-ok"} kpi-clickable ${planFilter === "gaps" ? "kpi-active" : ""}" data-kpi-filter="gaps" title="Klicken zum Filtern">
-        <span class="kpi-label">Tage mit Bedarf (−)</span>
-        <span class="kpi-value">${foreignUnder}</span>
-        <span class="kpi-sub">klicken zum Filtern</span>
-      </div>
-    `;
     return;
   }
 
@@ -2086,7 +2142,7 @@ function renderPlan() {
     const calWeeks = getCalendarWeeksForMonth(ym);
     $("planTableHead").innerHTML = `
       <tr>
-        <th style="width:68px;">KW</th>
+        <th style="width:82px;">KW</th>
         <th>Mo</th><th>Di</th><th>Mi</th><th>Do</th><th>Fr</th><th>Sa</th><th>So</th>
       </tr>
     `;
@@ -2131,7 +2187,7 @@ function renderPlan() {
           })
           .join("");
 
-        return `<tr><td class="cal-kw-cell">KW ${cw.isoWeek}</td>${tds}</tr>`;
+        return `<tr><td class="cal-kw-cell">KW ${cw.isoWeek}<span class="cal-kw-sub">${escapeHtml(formatDateShortDE(cw.startYmd))}–${escapeHtml(formatDateShortDE(cw.endYmd))}</span></td>${tds}</tr>`;
       })
       .join("");
     return;

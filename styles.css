@@ -1760,13 +1760,22 @@ tr.drag-over {
 }
 
 .cal-kw-cell {
-  width: 68px;
+  width: 82px;
   text-align: center !important;
   background: var(--surface-2);
   font-weight: 800;
   color: var(--petrol);
   font-size: 0.8rem;
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+.cal-kw-sub {
+  display: block;
+  font-size: 0.67rem;
+  font-weight: 500;
+  color: var(--muted);
+  margin-top: 0.15rem;
 }
 
 .cal-cell {
