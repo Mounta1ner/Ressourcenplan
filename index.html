@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,97 +8,584 @@
   <!-- Client-Side Export Libraries (Excel & Bild) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" defer></script>
-  <script src="app.js" defer></script>
+  <script type="module" src="js/main.js"></script>
 </head>
-<body>
-  <div class="cache-banner" role="alert">
-    <strong>Lokaler Speicherhinweis:</strong> Alle Daten werden ausschließlich lokal in diesem Browser gespeichert. Das Löschen des Browser-Caches bzw. der Websitedaten entfernt alle Einstellungen, Mitarbeiter und Pläne unwiderruflich. Bitte regelmäßig ein JSON-Backup exportieren.
+<body data-env="live">
+  <!-- Dauerhafter lokaler Speicher- & Cache-Hinweis -->
+  <div class="cache-banner" role="note">
+    <span><strong>Hinweis zur lokalen Speicherung:</strong> Alle Daten werden ausschließlich lokal in diesem Browser gespeichert. Das Löschen des Browser-Caches bzw. der Websitedaten entfernt sämtliche Einstellungen, Mitarbeiter und Pläne unwiderruflich. Bitte regelmäßig ein JSON-Backup exportieren.</span>
   </div>
 
+  <!-- Kennzeichnungs-Banner im Test-Modus -->
+  <div class="test-env-banner" role="alert">
+    <span class="test-env-pill">TEST-UMGEBUNG AKTIV</span>
+    <span>Jänner-2027-Beispieldaten (LKH Bregenz Anästhesie, 23 MA) – strikt getrennt vom Live-Plan (<code>vlbg_ressourcenplan_test</code>).</span>
+    <button id="btnResetTestData" class="btn btn-sm btn-accent" type="button">Testdaten zurücksetzen</button>
+    <button id="btnSwitchToLiveQuick" class="btn btn-sm btn-secondary" type="button">Zurück zu Live</button>
+  </div>
+
+  <!-- Topbar mit Admin-Haus, Live/Test & Hell/Dunkel Toggles -->
   <header class="topbar">
     <div class="brand">
-      <h1>Ressourcenplan <span class="badge">Vorarlberg</span></h1>
-      <span class="subtitle">KA-AZG & Spital-Schichtplanung (Client-Side)</span>
+      <div class="brand-mark" aria-hidden="true">+</div>
+      <div>
+        <h1>
+          Ressourcenplan
+          <span class="badge">Vorarlberg</span>
+          <span id="topbarEnvBadge" class="badge-env">LIVE</span>
+        </h1>
+        <span class="subtitle">KA-AZG &amp; Spital-Schichtplanung · v2.1 Client-Side Prototyp</span>
+      </div>
     </div>
-    <div class="topbar-actions">
-      <button id="btnExportJson" class="btn btn-secondary">JSON-Backup speichern</button>
-      <label class="btn btn-secondary file-label">
-        JSON importieren
-        <input type="file" id="inputImportJson" accept=".json" hidden />
-      </label>
+
+    <div class="topbar-controls">
+      <!-- Spital-Admin Perspektive (Datenschutz-Demo) -->
+      <div class="admin-hosp-picker" title="Simulierte Admin-Perspektive: Nur für das eigene Haus sind Personendaten sichtbar.">
+        <span>Admin-Haus:</span>
+        <select id="adminHospitalSelect" aria-label="Aktives Admin-Spital"></select>
+      </div>
+
+      <!-- Live vs. Test Toggle -->
+      <div class="segmented segmented-env" role="group" aria-label="Umgebung wählen">
+        <button type="button" id="btnEnvLive" data-env-btn="live" class="active" title="Produktiver Live-Plan">● Live</button>
+        <button type="button" id="btnEnvTest" data-env-btn="test" title="Test-Umgebung mit Anästhesie-Beispieldaten Jänner 2027">◐ Test</button>
+      </div>
+
+      <!-- Hell vs. Dunkel Toggle -->
+      <div class="segmented" role="group" aria-label="Farbschema wählen">
+        <button type="button" id="btnThemeLight" data-theme-btn="light" class="active" title="Heller klinischer Modus">☀ Hell</button>
+        <button type="button" id="btnThemeDark" data-theme-btn="dark" title="Dunkler Modus">☾ Dunkel</button>
+      </div>
+
+      <!-- Backup-Schnellaktionen -->
+      <div class="topbar-actions">
+        <button id="btnExportJson" class="btn btn-secondary btn-sm" type="button">JSON-Backup</button>
+        <label class="btn btn-secondary btn-sm file-label" tabindex="0">
+          JSON-Import
+          <input type="file" id="inputImportJson" accept=".json,application/json" hidden />
+        </label>
+      </div>
     </div>
   </header>
 
+  <!-- Hauptnavigation (8 Tabs – Info-Seiten farblich abgesetzt am Ende) -->
   <nav class="tabs" aria-label="Hauptnavigation">
-    <button class="tab active" data-tab="plan">Dienstplan</button>
-    <button class="tab" data-tab="employees">Mitarbeiter</button>
-    <button class="tab" data-tab="admin">Admin & Regeln</button>
-    <button class="tab" data-tab="reports">Auswertung & Verrechnung</button>
+    <button class="tab active" data-tab="plan" type="button">
+      Dienstplan
+      <span id="tabConflictCount" class="tab-count" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="requests" type="button">
+      Ressourcen-Anfragen
+      <span id="tabRequestCount" class="tab-count tab-count-info" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="employees" type="button">Mitarbeiter &amp; Wünsche</button>
+    <button class="tab" data-tab="admin" type="button">Admin &amp; Regeln</button>
+    <button class="tab" data-tab="reports" type="button">Auswertung &amp; Verrechnung</button>
+    <button class="tab" data-tab="audit" type="button">Audit-Log</button>
+    <button class="tab tab-info tab-info-first" data-tab="guide" type="button" title="Erklärung aller Funktionen & Regeln (Demo-Info)">ℹ Funktionen &amp; Anleitung</button>
+    <button class="tab tab-info" data-tab="overview" type="button" title="Architektur-Gap zur produktiven Spital-Software (Demo-Info)">◈ Übersicht &amp; Gap</button>
   </nav>
 
   <main class="container">
-    <!-- TAB 1: DIENSTPLAN -->
+    <!-- ==================== TAB 0: ÜBERSICHT & ARCHITEKTUR-GAP ==================== -->
+    <section id="tab-overview" class="tab-panel">
+      <div class="gap-hero">
+        <h2>Übersicht &amp; Architektur-Gap zur produktiven Spital-Enterprise-Software</h2>
+        <p>
+          Diese Web-App ist ein <strong>100 % clientseitiger Prototyp (GitHub Pages)</strong> für die KA-AZG-konforme Schicht- und Verbundplanung in Vorarlberger Spitälern.
+          Sie demonstriert Planungslogik, Feiertags-Sollreduktion, Zeitscheiben-Bewertung und datenschutzgerechte Ressourcen-Anfragen vollständig im Browser.
+          Nachfolgend finden Sie den aktuellen Status sowie alle technischen, organisatorischen und rechtlichen Gaps bis zu einer echten, produktiv einsetzbaren Spital-Software.
+        </p>
+        <div class="flex-row mt-1">
+          <button type="button" id="btnOverviewOpenTest" class="btn btn-accent">Testdaten Jänner 2027 (LKH Bregenz, 23 MA) öffnen</button>
+          <button type="button" id="btnOverviewOpenPlan" class="btn btn-primary">Zum Dienstplan</button>
+          <button type="button" id="btnOverviewOpenRequests" class="btn btn-soft">Zu Ressourcen-Anfragen</button>
+          <button type="button" class="btn btn-secondary" data-jump-tab="guide">Zu Funktionen &amp; Anleitung</button>
+        </div>
+      </div>
+
+      <div id="overviewStatusKpis" class="kpi-grid"></div>
+
+      <div class="gap-grid">
+        <div class="gap-card gap-critical">
+          <h3>1. Datenschutz, DSGVO &amp; Gesundheitsdaten (Art. 9)</h3>
+          <ul>
+            <li><strong>Ist (Prototyp):</strong> Alle Daten liegen unverschlüsselt im lokalen Browser-Speicher (<code>localStorage</code>); Krankenstände sind als Text sichtbar.</li>
+            <li><strong>Soll (Produktion):</strong> Verschlüsselung <em>at rest</em> (AES-256) &amp; <em>in transit</em> (TLS 1.3), Hosting in EU/AT (z. B. Spital-Rechenzentrum), Löschkonzept &amp; Auftragsverarbeitungsvertrag (AVV).</li>
+            <li><strong>Krankenstände:</strong> Strenge Trennung zwischen Planer-Sicht („abwesend“) und HR/Betriebsrat; keine Diagnosen, Datenschutz-Folgenabschätzung (DSFA) &amp; Betriebsvereinbarung erforderlich.</li>
+          </ul>
+        </div>
+
+        <div class="gap-card gap-critical">
+          <h3>2. Login, SSO &amp; Rollen-/Rechtekonzept (RBAC)</h3>
+          <ul>
+            <li><strong>Ist (Prototyp):</strong> Kein echter Login; der <em>Admin-Haus</em>-Umschalter oben simuliert lediglich die Trennung zwischen Spitälern.</li>
+            <li><strong>Soll (Produktion):</strong> Zentrale Authentifizierung via SSO / OpenID Connect / SAML (z. B. Active Directory / Entra ID + MFA).</li>
+            <li><strong>Rollenmatrix:</strong> <em>Mitarbeiter</em> (eigener Plan, Wünsche, Tausch-Anfrage), <em>Dienstplan-Admin je Spital/Abteilung</em> (nur eigenes Haus im Klartext), <em>Konzern-Controlling</em> (aggregierte Berichte) &amp; <em>HR/Lohnverrechnung</em>.</li>
+          </ul>
+        </div>
+
+        <div class="gap-card gap-warn">
+          <h3>3. Spitalsübergreifender Verbund &amp; Anfragen-Backend</h3>
+          <ul>
+            <li><strong>Ist (Prototyp):</strong> Anonyme Fremdspital-Salden (<code>+ / ±0 / −</code>) und Ressourcen-Anfragen funktionieren lokal in derselben Browser-Instanz.</li>
+            <li><strong>Soll (Produktion):</strong> Mandantengetrennte Backend-API (PostgreSQL + Row-Level Security) mit Echtzeit-Synchronisation, Push-/E-Mail-Benachrichtigungen, Genehmigungs-Workflows &amp; automatischer Sperre gegen Doppelbuchung.</li>
+            <li><strong>Datenschutz-Boundary:</strong> API liefert fremden Spitälern technisch nur aggregierte Rollen-Salden – keine Personendaten können im Netzwerk-Response abgegriffen werden.</li>
+          </ul>
+        </div>
+
+        <div class="gap-card">
+          <h3>4. Unveränderbares Audit-Log &amp; Compliance</h3>
+          <ul>
+            <li><strong>Ist (Prototyp):</strong> Lokales Audit-Log in <code>localStorage</code> (vom Nutzer lösch-/überschreibbar).</li>
+            <li><strong>Soll (Produktion):</strong> Manipulationssicheres, signiertes Append-Only-Audit-Log im Backend (Wer, Wann, Was, Vorher-/Nachher-Wert, Grund) zur Vorlage bei Arbeitsinspektorat &amp; Betriebsrat.</li>
+            <li><strong>Archivierung:</strong> Gesetzliche Aufbewahrungsfristen gemäß österreichischem KA-AZG und Arbeitsrecht (mehrjährige unveränderbare Historie).</li>
+          </ul>
+        </div>
+
+        <div class="gap-card">
+          <h3>5. Schnittstellen (HR, Zeiterfassung &amp; Lohn)</h3>
+          <ul>
+            <li><strong>Ist (Prototyp):</strong> Manuelle Pflege bzw. Client-Side-Exporte (`.xlsx`, `.json`, `.png`, `.ics`).</li>
+            <li><strong>Soll (Produktion):</strong> Bidirektionale Schnittstellen zu SAP SuccessFactors / HR-Stammdaten, elektronischer Zeiterfassung (Stempelzeiten), Urlaubs-/Krankenstands-Systemen und Lohnverrechnung (Nacht-/Feiertags-/Zulagenkonten).</li>
+            <li><strong>Kalender:</strong> Live-CalDAV/Exchange-Feed statt statischem `.ics`-Download.</li>
+          </ul>
+        </div>
+
+        <div class="gap-card">
+          <h3>6. Betrieb, Hochverfügbarkeit &amp; Testautomatisierung</h3>
+          <ul>
+            <li><strong>Ist (Prototyp):</strong> Einzelner Browser-Arbeitsplatz, kein Mehrbenutzer-Schutz (Optimistic Locking).</li>
+            <li><strong>Soll (Produktion):</strong> Automatisierte Backups, Disaster Recovery, 24/7-Verfügbarkeit, Staging/Prod-Deployment-Pipeline, End-to-End-Tests &amp; juristische Abnahme der KA-AZG-/Kollektivvertragsregeln (z. B. LKH/VKH-Betriebsvereinbarung).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Direktvergleich: Prototyp v2.1 vs. Produktive Spital-Software</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Bereich</th>
+                <th>Aktueller Prototyp (GitHub Pages)</th>
+                <th>Produktive Enterprise-Software (Zielbild)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Datenhaltung</strong></td>
+                <td>Browser-lokal (`localStorage`), getrennt in Live &amp; Test</td>
+                <td>Zentrale, verschlüsselte Datenbank in AT/EU mit Point-in-Time-Recovery</td>
+              </tr>
+              <tr>
+                <td><strong>Login &amp; Sicherheit</strong></td>
+                <td>Kein Login (Admin-Haus-Umschalter nur zur Simulation)</td>
+                <td>SSO/OIDC + MFA, serverseitige RBAC-Prüfung auf jedem Endpunkt</td>
+              </tr>
+              <tr>
+                <td><strong>Fremdspital-Datenschutz</strong></td>
+                <td>UI blendet fremde Namen aus (nur `+ / ±0 / −` &amp; Pool-Anzahl)</td>
+                <td>Echte API-Mandantentrennung (RLS): fremde Personendaten verlassen nie den Mandanten</td>
+              </tr>
+              <tr>
+                <td><strong>User-Workflows</strong></td>
+                <td>Admin plant zentral, Wünsche &amp; Tausch im Tool</td>
+                <td>Self-Service-Portal/App für Mitarbeiter (Wünsche, Dienstplan, Tausch, Push-Alerts)</td>
+              </tr>
+              <tr>
+                <td><strong>KA-AZG &amp; Feiertage</strong></td>
+                <td>Konfigurierbare Engine inkl. AT/Vlbg-Feiertage &amp; Soll-Reduktion</td>
+                <td>Rechtlich geprüfte KV-/BV-Regelpakete + automatische Meldung ans Arbeitsinspektorat</td>
+              </tr>
+              <tr>
+                <td><strong>Verfügbarkeit</strong></td>
+                <td>Sofort nutzbar ohne Installation (Einzel-Browser)</td>
+                <td>Echtzeit-Mehrbenutzerbetrieb mit Konflikt-Locking &amp; SLA-Monitoring</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: FUNKTIONEN & ANLEITUNG ==================== -->
+    <section id="tab-guide" class="tab-panel">
+      <div class="gap-hero">
+        <h2>Funktionen, Anleitung &amp; berücksichtigte Regeln</h2>
+        <p>
+          Diese Seite erklärt kompakt alle Funktionen von <strong>Ressourcenplan Vorarlberg</strong> sowie sämtliche
+          automatisch berücksichtigten österreichischen <strong>KA-AZG-Regeln</strong>, <strong>Zeitscheiben-Bewertungen</strong>,
+          <strong>Feiertags-Sollreduktionen</strong> und <strong>Datenschutz-Mechanismen</strong>.
+        </p>
+        <div class="flex-row mt-1">
+          <button type="button" class="btn btn-primary" data-jump-tab="plan">Zum Dienstplan</button>
+          <button type="button" class="btn btn-soft" data-jump-tab="requests">Zu Ressourcen-Anfragen</button>
+          <button type="button" class="btn btn-secondary" data-jump-tab="admin">Zu Admin &amp; Regeln</button>
+          <button type="button" class="btn btn-secondary" data-jump-tab="reports">Zu Auswertung &amp; Verrechnung</button>
+          <button type="button" class="btn btn-secondary" data-jump-tab="overview">Zu Übersicht &amp; Gap</button>
+        </div>
+      </div>
+
+      <!-- 3-Schritte-Schnellstart -->
+      <div class="guide-steps">
+        <div class="guide-step-card">
+          <span class="guide-step-num">1</span>
+          <h3>Umgebung wählen (Live vs. Test)</h3>
+          <p>
+            <strong>● Live</strong> startet bewusst komplett leer für den echten Einsatz (<code>vlbg_ressourcenplan_live</code>).
+            <strong>◐ Test</strong> lädt getrennte Beispieldaten für <strong>Jänner 2027 (LKH Bregenz Anästhesie, 23 MA)</strong>
+            inkl. Gaps, Überschuss-Tagen, Urlauben, ZA und offenen Anfragen.
+          </p>
+        </div>
+        <div class="guide-step-card">
+          <span class="guide-step-num">2</span>
+          <h3>Admin-Haus &amp; Design einstellen</h3>
+          <p>
+            Über <strong>Admin-Haus</strong> in der Topbar steuern Sie, welches Spital Sie verwalten. Nur für dieses Haus sehen Sie
+            Klarnamen – fremde Spitäler bleiben strikt anonym (<code>+ / ±0 / −</code>). Über <strong>☀ Hell / ☾ Dunkel</strong> wechseln Sie jederzeit das Theme.
+          </p>
+        </div>
+        <div class="guide-step-card">
+          <span class="guide-step-num">3</span>
+          <h3>Planen, prüfen &amp; exportieren</h3>
+          <p>
+            Erstellen Sie Dienste einzeln oder als <strong>Mo–So-Serie</strong>, verschieben Sie per <strong>Drag &amp; Drop</strong> oder <code>⇄</code>,
+            beheben Sie Gaps per <code>🔎</code>/<code>📨</code> und sichern Sie regelmäßig ein <strong>JSON-Backup</strong> bzw. exportieren Sie <code>.xlsx</code>, <code>.png</code> oder <code>.ics</code>.
+          </p>
+        </div>
+      </div>
+
+      <!-- Was automatisch berücksichtigt wird -->
+      <div class="card">
+        <h2>Was bei jeder Planung &amp; Auswertung automatisch berücksichtigt wird</h2>
+        <div class="gap-grid mb-0">
+          <div class="gap-card gap-critical">
+            <h3>1. KA-AZG-Prüfung (spitalübergreifend, immer 1,0x)</h3>
+            <ul>
+              <li><strong>Doppelbelegung &amp; Überlappung:</strong> Exakte Prüfung über Zeitstempel (auch über Mitternacht &amp; über alle Spitäler hinweg).</li>
+              <li><strong>Abwesenheitskonflikte:</strong> Kein Dienst an Tagen mit Urlaub, Krankenstand, ZA oder Fortbildung.</li>
+              <li><strong>Tägliche Mindestruhezeit:</strong> Standard <strong>11 h</strong> zwischen zwei Arbeitsblöcken (editierbar).</li>
+              <li><strong>Erweiterte Ruhezeit nach 24h/25h-Dienst:</strong> Standard <strong>24 h</strong> Sperrzeit nach Dienstende (z. B. auf 35 h erhöhbar).</li>
+              <li><strong>Wöchentliche Ruhezeit:</strong> Längste ununterbrochene arbeitsfreie Lücke in der Durchrechnungswoche (Standard <strong>36 h</strong>).</li>
+              <li><strong>Einzelwochen-Maximum:</strong> <strong>60 h</strong> regulär / <strong>72 h</strong> inkl. verlängertem 24h-/25h-Dienst.</li>
+              <li><strong>Durchrechnungszeitraum:</strong> Durchschnitt (z. B. 17 Wochen) gegen <strong>48 h/Woche</strong> bzw. <strong>Opt-Out-Limit</strong> (55 h).</li>
+              <li><strong>Pflicht-Skills &amp; Soft-Warnungen:</strong> Rot bei fehlendem Pflicht-Skill; Gelb bei verletztem <em>Wunsch-Frei</em>, zu vielen Wochenenden in Folge, Überbesetzung oder &gt;110 % Monats-Soll.</li>
+            </ul>
+          </div>
+
+          <div class="gap-card">
+            <h3>2. Zeitscheiben-Engine (1,0x Schutzzeit vs. Wertung)</h3>
+            <ul>
+              <li><strong>Strikte Trennung:</strong> Die KA-AZG-Schutzzeit zählt <strong>immer 1,0x</strong> (netto nach Pause), die Wertungszeit für Zeitkonto &amp; Verrechnung nutzt die konfigurierten Faktoren (<strong>1,0 / 1,5 / 2,0</strong>).</li>
+              <li><strong>Minutengenaue Schnittgrenzen:</strong> Jede Schicht wird automatisch an <em>Mitternacht</em>, am <em>Nachtfenster</em> (z. B. 22:00–06:00), an <em>Wochenend-</em> und <em>Feiertagsgrenzen</em> sowie an der <em>Überstunden-Schwelle</em> zerlegt.</li>
+              <li><strong>Höchster Faktor gewinnt:</strong> Keine falsche Doppel-Multiplikation (z. B. Nacht am Feiertag = 2,0x statt 3,0x).</li>
+              <li><strong>Konfigurierbare Pausen:</strong> Pausenabzug je Schichttyp ab definierter Schwelle (z. B. 30 Min. ab 6 h bei Normal-/Nachtdienst), bevorzugt aus 1,0x-Normalzeit.</li>
+            </ul>
+            <div class="formula-box">
+              <strong>Beispiel 24h-WE-Dienst (Sa 08:00 – So 08:00):</strong><br>
+              KA-AZG Schutzzeit = <strong>24 h</strong> (1,0x) · Wertungszeit = 24 h × 1,5 = <strong>36 h</strong><br>
+              <strong>Beispiel Werktag-Nachtdienst (21:00 – 07:00):</strong><br>
+              10 h brutto − 0,5 h Pause = <strong>9,5 h KA-AZG</strong> · 1,5 h × 1,0 + 8 h × 1,5 = <strong>13,5 h Wertung</strong>
+            </div>
+          </div>
+
+          <div class="gap-card gap-warn">
+            <h3>3. AT- &amp; Vorarlberger Feiertage + Soll-Reduktion</h3>
+            <ul>
+              <li><strong>Automatische gesetzliche Feiertage (AT):</strong> Alle festen und beweglichen Feiertage (inkl. Ostermontag, Christi Himmelfahrt, Pfingstmontag, Fronleichnam per Gauß/Meeus-Berechnung).</li>
+              <li><strong>Landes- &amp; Sonderfeiertage (editierbar):</strong> Standardmäßig <strong>19.03. Josefstag (Vorarlberg)</strong> (1,0 Tag) sowie <strong>24.12. Heiligabend</strong> &amp; <strong>31.12. Silvester</strong> (je 0,5 Tag).</li>
+              <li><strong>Soll-Arbeitszeit-Reduktion:</strong> Werktags-Feiertage (Mo–Fr) senken das Monats-Soll proportional zum Anstellungsgrad (<code>%</code>). Modi im Admin: <em>Kalenderbasiert</em>, <em>Pauschal − Feiertage</em> oder <em>Pauschal ohne Abzug</em>.</li>
+              <li><strong>Feiertags-Slots:</strong> Zeitfenster können mit <em>„An Feiertagen aussetzen“</em> markiert werden, sodass keine falschen Gaps an Feiertagen entstehen.</li>
+            </ul>
+            <div class="formula-box">
+              <strong>Beispiel Jänner 2027 (01.01. Fr &amp; 06.01. Mi):</strong><br>
+              21 Werktage (Mo–Fr) − 2 Feiertage = <strong>19 Netto-Arbeitstage</strong><br>
+              100 % (8 h/Tag) → <strong>152 h Soll</strong> (−16 h) · 80 % (6,4 h/Tag) → <strong>121,6 h Soll</strong> (−12,8 h)
+            </div>
+          </div>
+
+          <div class="gap-card">
+            <h3>4. Rufbereitschaft, Abwesenheiten, ZA &amp; Soll/Ist</h3>
+            <ul>
+              <li><strong>Rufbereitschaft:</strong> Separat gestrichelt dargestellt; zählt <strong>erst bei eingetragenem Realeinsatz</strong> als KA-AZG-Arbeitszeit und löst sofort eine Ruhezeit-Neuberechnung aus.</li>
+              <li><strong>Abwesenheiten:</strong> Urlaub (<code>U</code>), Zeitausgleich (<code>ZA</code>), Krankenstand (<code>KS</code>) und Fortbildung (<code>FB</code>).</li>
+              <li><strong>ZA-Konto-Kopplung:</strong> Berechnet <code>Start-Saldo (Vormonat) + (Wertungszeit − Eff. Soll) − ZA-Abzug</code> und weist <strong>offene Rest-Sollstunden</strong> für jeden Mitarbeiter aus.</li>
+              <li><strong>Soll-/Ist-Abgleich:</strong> Nachträgliche Überzeit, Ausfall oder geänderte Ist-Zeiten können je Dienst gespeichert werden – die ursprüngliche Soll-Planung bleibt erhalten.</li>
+            </ul>
+            <div class="formula-box">
+              <strong>Beispiel Ostermontag-Tagdienst (08:00 – 16:00):</strong><br>
+              8 h brutto − 0,5 h Pause = <strong>7,5 h KA-AZG</strong> · 7,5 h × 2,0 = <strong>15 h Wertung</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Funktionsübersicht nach Bereichen -->
+      <div class="card">
+        <h2>Alle Funktionen im Überblick</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:190px;">Bereich / Tab</th>
+                <th>Wichtigste Funktionen &amp; Arbeitsabläufe</th>
+                <th style="width:140px;">Öffnen</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Dienstplan</strong></td>
+                <td>
+                  Monats- (Tagesliste), <strong>Kalenderwochen- (1 Woche/Zeile)</strong> &amp; Einzelwochen-Ansicht, 25-Monats-Dropdown (<code>−12/+12</code>) + <code>◀ / ▶</code>-Monatsstepper.
+                  Klickbare KPI-Filter für <strong>Gaps</strong>, <strong>Überschuss</strong> &amp; <strong>Konflikte</strong>, einklappbare Liste für offene Rest-Sollstunden.
+                  <strong>✨ Auto-Vorschlag</strong> (2-Phasen mit Ausgleichs-Iteration, berücksichtigt Vormonat, Urlaube &amp; Seminare), Serien-Erstellung (<code>Mo–So</code>), Drag &amp; Drop, <code>⇄</code> Verschieben/Tauschen, Kopieren, Einspring-Finder (<code>🔎</code>) &amp; Gap-Anfrage (<code>📨</code>).
+                </td>
+                <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="plan">Öffnen</button></td>
+              </tr>
+              <tr>
+                <td><strong>Ressourcen-Anfragen &amp; Verbund</strong></td>
+                <td>
+                  <strong>Datenschutzgerechte Verbund-Matrix:</strong> Für fremde Spitäler werden nur anonymisierte Rollen-Salden (<code>+N</code>, <code>±0</code>, <code>−N</code> &amp; freie Pool-Anzahl) gezeigt – niemals Namen oder Kürzel.
+                  Eingehende Anfragen prüft das Ziel-Spital intern gegen KA-AZG &amp; Skills und genehmigt (bucht automatisch den Verleih-Dienst) oder lehnt begründet ab.
+                </td>
+                <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="requests">Öffnen</button></td>
+              </tr>
+              <tr>
+                <td><strong>Mitarbeiter &amp; Wünsche</strong></td>
+                <td>
+                  Vollständiges CRUD für das eigene Admin-Haus (Name, Kürzel, Stammhaus, Rolle, Skills, <code>%</code>, Soll-Basis / manuell, ZA-Start-Saldo, Opt-Out, Archivieren, <code>.ics</code>-Kalenderexport).
+                  Erfassung von <em>Wunsch-Frei</em> (erzeugt gelbe Soft-Warnung bei Verplanung) und <em>Wunsch-Dienst</em>. Fremde Spitäler erscheinen nur als anonyme Kopfzahl.
+                </td>
+                <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="employees">Öffnen</button></td>
+              </tr>
+              <tr>
+                <td><strong>Admin &amp; Regeln</strong></td>
+                <td>
+                  Zentrale Pflege aller Parameter ohne hartkodierte Werte: KA-AZG-Limits, Durchrechnungswoche, Feiertags-Sollmodus, Faktoren-Matrix (<code>1,0 / 1,5 / 2,0</code>), Pausen je Schichttyp, Zeitfenster &amp; Ziel-Belegungen (<code>Mo–So</code>-Mehrfachauswahl &amp; Kopieren), Spitäler/Abteilungen, Feiertagskalender inkl. Soll-Abzugsgewicht sowie lokales JSON-Backup.
+                </td>
+                <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="admin">Öffnen</button></td>
+              </tr>
+              <tr>
+                <td><strong>Auswertung &amp; Verrechnung</strong></td>
+                <td>
+                  Mitarbeiter-Monatsübersicht mit Basis-Soll, Feiertags-Reduktion, effektivem Soll, Ist KA-AZG (1,0x), Ø Durchrechnung, Wertungszeit, Differenz, offenen Reststunden, ZA-Saldo, Abwesenheiten &amp; <strong>Fairness-Zählern</strong> (WE/FT/N/24h) inkl. aufklappbarer Wochen-Details.
+                  Verrechnungsbericht nach Spital-Paaren und Einzelnachweisen für alle spitalübergreifenden Verleihungen.
+                </td>
+                <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="reports">Öffnen</button></td>
+              </tr>
+              <tr>
+                <td><strong>Audit-Log</strong></td>
+                <td>
+                  Filterbares lokales Änderungsprotokoll (getrennt je Umgebung Live/Test) mit Zeitstempel, Kategorie (<em>Dienstplan, Soll/Ist, Schichttausch, Ressourcen-Anfrage, Mitarbeiter, Admin, Backup, System</em>), Aktion und Details – inklusive dokumentierter Overrides.
+                </td>
+                <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="audit">Öffnen</button></td>
+              </tr>
+              <tr>
+                <td><strong>Übersicht &amp; Gap</strong></td>
+                <td>
+                  Ehrliche Einordnung des 100 % clientseitigen Prototyps im Vergleich zu einer produktiven Enterprise-Spital-Software (DSGVO / Art. 9, SSO/OIDC-Login &amp; RBAC, mandantengetrenntes Backend, unveränderbares Audit-Log, HR-/Lohn-Schnittstellen).
+                </td>
+                <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="overview">Öffnen</button></td>
+              </tr>
+              <tr>
+                <td><strong>Exporte &amp; Speicherung</strong></td>
+                <td>
+                  100 % im Browser mit <code>LIVE</code>/<code>TEST</code> im Dateinamen: <strong>JSON-Backup</strong> (inkl. Validierung, Zielumgebungs-Bestätigung &amp; v0.1/v2.0→v2.1-Migration), <strong>PNG-Export</strong> (Dienstplan &amp; Mitarbeiterübersicht im aktiven Theme), <strong>3-Blatt-Excel (<code>.xlsx</code>)</strong> (<code>Dienstplan</code>, <code>Mitarbeiter_Uebersicht</code>, <code>Verrechnung_Verleihung</code>), <strong><code>.ics</code>-Kalender</strong> je Mitarbeiter und <strong>Druckansicht</strong>.
+                </td>
+                <td><span class="pill pill-muted">Topbar / Plan</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="alert alert-info">
+        <strong>Kurzhinweis zum Datenschutz im Browser:</strong>
+        Alle Daten werden ausschließlich lokal in Ihrem Browser (<code>localStorage</code>) gespeichert und an keinen Server übertragen.
+        Das Löschen der Browserdaten entfernt sämtliche lokalen Pläne – bitte regelmäßig ein <strong>JSON-Backup</strong> exportieren.
+      </div>
+    </section>
+
+    <!-- ==================== TAB 1: DIENSTPLAN ==================== -->
     <section id="tab-plan" class="tab-panel active">
       <div class="toolbar">
         <div class="toolbar-group">
           <label>
-            Spital:
+            Spital (Anzeige)
             <select id="planHospitalSelect"></select>
           </label>
           <label>
-            Monat:
-            <input type="month" id="planMonthInput" />
+            Monat
+            <select id="planMonthInput"></select>
+          </label>
+          <label>
+            Ansicht
+            <select id="planViewMode">
+              <option value="month">Monatsansicht (Tagesliste)</option>
+              <option value="calendar_weeks">Kalenderwochen (1 Woche/Zeile)</option>
+              <option value="week">Einzelwoche (Detail)</option>
+            </select>
+          </label>
+          <label id="planWeekWrap" hidden>
+            Woche
+            <select id="planWeekSelect"></select>
           </label>
         </div>
         <div class="toolbar-group">
-          <button id="btnExportPng" class="btn btn-accent">Plan als Bild (.png)</button>
-          <button id="btnExportXlsx" class="btn btn-primary">Plan als Excel (.xlsx)</button>
+          <button id="btnOpenAutoPlan" class="btn btn-primary" type="button">✨ Auto-Vorschlag</button>
+          <button id="btnOpenSwapModal" class="btn btn-soft" type="button">⇄ Verschieben / Tauschen</button>
+          <button id="btnOpenFinderQuick" class="btn btn-secondary" type="button">🔎 Einspring-Finder</button>
+          <button id="btnPrintPlan" class="btn btn-secondary" type="button">Drucken</button>
+          <button id="btnExportPng" class="btn btn-accent" type="button">Bild (.png)</button>
+          <button id="btnExportXlsx" class="btn btn-secondary" type="button">Excel (.xlsx)</button>
         </div>
       </div>
 
-      <details class="card accordion" open>
-        <summary>Neuen Dienst / Abwesenheit eintragen</summary>
-        <form id="shiftForm" class="form-grid">
-          <label>Datum <input type="date" id="shiftDate" required /></label>
-          <label>Mitarbeiter <select id="shiftEmployee" required></select></label>
-          <label>Einsatz-Spital <select id="shiftHospital" required></select></label>
-          <label>
-            Typ
-            <select id="shiftType">
-              <option value="normal">Normaldienst</option>
-              <option value="24h">24h-Dienst (verlängert)</option>
-              <option value="rufbereitschaft">Rufbereitschaft</option>
-              <option value="urlaub">Urlaub</option>
-              <option value="za">Zeitausgleich (ZA)</option>
-              <option value="krankenstand">Krankenstand</option>
-            </select>
-          </label>
-          <label>Beginn <input type="time" id="shiftStart" value="07:30" required /></label>
-          <label>Ende <input type="time" id="shiftEnd" value="16:00" required /></label>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Eintragen</button>
-          </div>
-        </form>
-        <div id="shiftValidationMsg" class="validation-msg"></div>
+      <div id="liveEmptyHint" class="empty-state" hidden>
+        <h3>Produktive Live-Umgebung ist komplett leer</h3>
+        <p>
+          Im Live-Modus sind bewusst <strong>keine vorausgefüllten Mitarbeiter, Zeitfenster oder Pläne</strong> enthalten.
+          Legen Sie unter <strong>Mitarbeiter &amp; Wünsche</strong> Ihr Personal an oder wechseln Sie in die getrennte
+          <strong>Test-Umgebung (LKH Bregenz Anästhesie, 23 MA, Jänner 2027)</strong>.
+        </p>
+        <div class="flex-row" style="justify-content:center;">
+          <button id="btnGoToTestFromEmpty" class="btn btn-accent" type="button">Test-Umgebung (Jänner 2027) öffnen</button>
+          <button id="btnGoToEmployeesFromEmpty" class="btn btn-primary" type="button">Ersten Mitarbeiter anlegen</button>
+          <button id="btnGoToOverviewFromEmpty" class="btn btn-secondary" type="button">Übersicht &amp; Gap ansehen</button>
+        </div>
+      </div>
+
+      <!-- Datenschutz-Hinweis bei Fremdspital-Auswahl -->
+      <div id="foreignHospitalPrivacyBanner" class="privacy-banner" hidden>
+        <span><strong>Datenschutzansicht aktiv (Fremdspital):</strong> Als Admin von <strong id="privacyOwnHospName">–</strong> sehen Sie hier ausschließlich aggregierte Ressourcen-Salden (<code>+ / ±0 / −</code>) je Rolle – <strong>keine Personennamen, Kürzel oder individuelle Dienstpläne</strong>.</span>
+        <button type="button" id="btnSwitchToOwnHospital" class="btn btn-sm btn-primary">Zu meinem Haus wechseln</button>
+      </div>
+
+      <!-- Feiertags-Soll-Reduktion Infoleiste -->
+      <div id="planHolidayTargetInfo" class="holiday-target-bar"></div>
+
+      <!-- KPI-Leiste -->
+      <div id="planKpiGrid" class="kpi-grid"></div>
+
+      <!-- Mitarbeiter mit offenen Soll-Stunden -->
+      <details id="openHoursCard" class="card accordion" hidden>
+        <summary>Mitarbeiter mit noch offenen Soll-Stunden im Monat (<span id="openHoursCount">0</span>)</summary>
+        <div class="accordion-body">
+          <p class="sub-note" style="margin-top:0;">Berücksichtigt die automatische Feiertags-Sollreduktion (AT/Vorarlberg). Klick auf einen Mitarbeiter übernimmt ihn direkt ins Dienst-Formular.</p>
+          <div id="openHoursList" class="open-hours-grid"></div>
+        </div>
       </details>
 
+      <!-- Eingabe-Accordion mit Mehrtages-/Wochentags-Gültigkeit -->
+      <details id="shiftEntryAccordion" class="card accordion">
+        <summary>Neue Schicht / Abwesenheit erstellen (einzeln oder für mehrere Tage &amp; Wochentage)</summary>
+        <div class="accordion-body">
+          <form id="shiftForm">
+            <div class="form-grid">
+              <label>Start-Datum <input type="date" id="shiftDate" required /></label>
+              <label>Bis-Datum (optional, Serie) <input type="date" id="shiftDateEnd" /></label>
+              <label>Mitarbeiter <select id="shiftEmployee" required></select></label>
+              <label>Einsatz-Spital <select id="shiftHospital" required></select></label>
+              <label>
+                Schichttyp
+                <select id="shiftType">
+                  <option value="normal">Normaldienst</option>
+                  <option value="nacht">Nachtdienst</option>
+                  <option value="24h">24h-Dienst (verlängert)</option>
+                  <option value="25h">25h-Dienst (inkl. Übergabe)</option>
+                  <option value="rufbereitschaft">Rufbereitschaft</option>
+                  <option value="urlaub">Urlaub</option>
+                  <option value="za">Zeitausgleich (ZA)</option>
+                  <option value="krankenstand">Krankenstand</option>
+                  <option value="fortbildung">Fortbildung</option>
+                  <option value="seminar">Seminar / Kongress</option>
+                  <option value="pflegeurlaub">Pflegefreistellung</option>
+                  <option value="sonderurlaub">Sonderurlaub / Freistellung</option>
+                  <option value="bildungsurlaub">Bildungsurlaub / Prüfung</option>
+                  <option value="elternzeit">Mutterschutz / Karenz / Papamonat</option>
+                  <option value="betriebsrat">Personalvertretung / Betriebsrat</option>
+                </select>
+              </label>
+              <label id="shiftStartWrap">Beginn <input type="time" id="shiftStart" value="07:30" required /></label>
+              <label id="shiftEndWrap">Ende <input type="time" id="shiftEnd" value="16:00" required /></label>
+              <label id="shiftZaHoursWrap" hidden>ZA-Stunden (Abzug Konto) <input type="number" id="shiftZaHours" min="0.5" max="24" step="0.5" placeholder="Auto" /></label>
+              <label>Pflicht-Skill (optional) <input type="text" id="shiftRequiredSkill" list="skillsList" placeholder="z. B. Notarzt" /></label>
+              <label>Notiz (optional) <input type="text" id="shiftNote" placeholder="z. B. OP Saal 2" /></label>
+            </div>
+
+            <div id="shiftRangeOptions" class="fieldset-box">
+              <div class="flex-row" style="justify-content:space-between;">
+                <strong style="font-size:0.8rem;color:var(--petrol);">Gültige Wochentage (bei Bis-Datum / Serienanlage):</strong>
+                <div class="flex-row">
+                  <button type="button" class="btn btn-sm btn-secondary" data-wd-preset="shift:mofr">Mo–Fr</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-wd-preset="shift:saso">Sa–So</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-wd-preset="shift:all">Alle</button>
+                </div>
+              </div>
+              <div class="weekday-picker">
+                <label class="wd-pill"><input type="checkbox" class="shift-wd-cb" value="1" checked /> Mo</label>
+                <label class="wd-pill"><input type="checkbox" class="shift-wd-cb" value="2" checked /> Di</label>
+                <label class="wd-pill"><input type="checkbox" class="shift-wd-cb" value="3" checked /> Mi</label>
+                <label class="wd-pill"><input type="checkbox" class="shift-wd-cb" value="4" checked /> Do</label>
+                <label class="wd-pill"><input type="checkbox" class="shift-wd-cb" value="5" checked /> Fr</label>
+                <label class="wd-pill"><input type="checkbox" class="shift-wd-cb" value="6" /> Sa</label>
+                <label class="wd-pill"><input type="checkbox" class="shift-wd-cb" value="0" /> So</label>
+                <label class="inline-check" style="margin-left:0.6rem;">
+                  <input type="checkbox" id="shiftSkipHolidays" checked />
+                  <span>Feiertage aussparen</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="form-actions mt-1">
+              <button type="submit" id="shiftSubmitBtn" class="btn btn-primary">Eintragen</button>
+            </div>
+          </form>
+
+          <div id="shiftLivePreview" class="validation-box"></div>
+          <label id="shiftOverrideWrap" class="inline-check" hidden>
+            <input type="checkbox" id="shiftForceOverride" />
+            <span>Trotz hartem KA-AZG-/Konflikthinweis ausnahmsweise speichern (wird im Audit-Log protokolliert)</span>
+          </label>
+        </div>
+      </details>
+
+      <!-- Exportierbare Dienstplan-Karte -->
       <div id="planExportArea" class="card">
         <div class="card-header">
-          <h2 id="planTitle">Monatsplan</h2>
-          <div class="legend">
-            <span class="pill pill-ok">Ziel erreicht</span>
-            <span class="pill pill-warn">Unter Ziel</span>
-            <span class="pill pill-loan">Verleihung</span>
+          <div class="flex-row" style="gap:0.9rem;align-items:center;">
+            <div class="month-stepper" data-export-hide>
+              <button type="button" id="btnPlanPrevMonth" class="btn btn-sm btn-secondary" title="Vorheriger Monat">◀</button>
+              <span id="planMonthDisplay" class="month-stepper-label">–</span>
+              <button type="button" id="btnPlanNextMonth" class="btn btn-sm btn-secondary" title="Nächster Monat">▶</button>
+            </div>
+            <div>
+              <h2 id="planTitle">Monatsplan</h2>
+              <span id="planSubtitle" class="muted" style="font-size:0.8rem;"></span>
+            </div>
           </div>
+          <div class="legend">
+            <span class="pill pill-ok">Ziel exakt</span>
+            <span class="pill pill-over">Über Ziel (+N)</span>
+            <span class="pill pill-warn">Unter Ziel (−N)</span>
+            <span class="pill pill-danger">KA-AZG / Hard</span>
+            <span class="pill pill-loan">Verleihung</span>
+            <span class="pill pill-info">Rufbereitschaft</span>
+          </div>
+        </div>
+        <div id="planActiveFilterBar" class="active-filter-bar" hidden>
+          <span id="planActiveFilterText">Filter aktiv</span>
+          <button type="button" id="btnClearPlanFilter" class="btn btn-sm btn-secondary">Filter aufheben (alle anzeigen)</button>
         </div>
         <div class="table-wrap">
           <table id="planTable">
-            <thead>
+            <thead id="planTableHead">
               <tr>
-                <th>Datum</th>
-                <th>Wochentag</th>
-                <th>Eingetragene Dienste</th>
-                <th>Ziel-Belegung (Zeitfenster)</th>
+                <th style="width:132px;">Datum</th>
+                <th style="width:52px;">Tag</th>
+                <th>Eingetragene Dienste &amp; Abwesenheiten (Drag &amp; Drop zum Verschieben)</th>
+                <th style="width:370px;">Ziel-Belegung (Zeitfenster-Ampel)</th>
               </tr>
             </thead>
             <tbody id="planTableBody"></tbody>
@@ -107,27 +594,126 @@
       </div>
     </section>
 
-    <!-- TAB 2: MITARBEITER -->
+    <!-- ==================== TAB 2: RESSOURCEN-ANFRAGEN & VERBUND ==================== -->
+    <section id="tab-requests" class="tab-panel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <label>
+            Monat
+            <select id="reqMonthInput"></select>
+          </label>
+          <label>
+            Rolle filtern
+            <select id="reqRoleFilter"></select>
+          </label>
+        </div>
+        <div class="toolbar-group">
+          <span class="pill pill-info" id="reqAdminInfo">Admin-Haus: –</span>
+        </div>
+      </div>
+
+      <div class="privacy-banner">
+        <span><strong>Datenschutz im Spital-Verbund:</strong> Für Partner-Spitäler sehen Sie ausschließlich anonymisierte Ressourcen-Salden (<code>+N</code> Überschuss, <code>±0</code> exakt, <code>−N</code> Bedarf sowie die anonyme Anzahl freier Mitarbeiter im Pool) – niemals Personennamen oder individuelle Dienstpläne.</span>
+      </div>
+
+      <!-- Anonyme Verbund-Matrix -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Spitalsübergreifende Ressourcen-Matrix (anonymisiert)</h2>
+            <span class="muted" style="font-size:0.8rem;">Klick auf eine Zelle fremder Spitäler füllt das Anfrage-Formular unten vor.</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="crossHospitalMatrixTable">
+            <thead id="crossHospitalMatrixHead"></thead>
+            <tbody id="crossHospitalMatrixBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Neue Ressourcen-Anfrage stellen -->
+      <div class="card">
+        <h2>Neue Ressourcen-Anfrage an Partner-Spital stellen</h2>
+        <form id="resourceRequestForm" class="form-grid">
+          <label>Anfragendes Spital <input type="text" id="reqFromHospitalDisplay" readonly /></label>
+          <label>Ziel-Spital (angefragt) <select id="reqTargetHospital" required></select></label>
+          <label>Datum <input type="date" id="reqDate" required /></label>
+          <label>Schicht / Bezeichnung <input type="text" id="reqSlotName" placeholder="z. B. OP-Tagdienst OA" required /></label>
+          <label>
+            Typ
+            <select id="reqShiftType">
+              <option value="normal">Normaldienst</option>
+              <option value="nacht">Nachtdienst</option>
+              <option value="24h">24h-Dienst</option>
+              <option value="rufbereitschaft">Rufbereitschaft</option>
+            </select>
+          </label>
+          <label>Von <input type="time" id="reqStart" value="07:30" required /></label>
+          <label>Bis <input type="time" id="reqEnd" value="16:00" required /></label>
+          <label>Rolle / Stellentyp <input type="text" id="reqRole" list="jobTypesList" placeholder="z. B. OA Anästhesie" required /></label>
+          <label>Pflicht-Skill (optional) <input type="text" id="reqSkill" list="skillsList" placeholder="Optional" /></label>
+          <label class="form-span-2">Begründung / Hinweis <input type="text" id="reqNote" placeholder="z. B. Deckung Gap durch ZA/Krankenstand" /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">📨 Anfrage senden</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h2>Eingehende Anfragen (mein Admin-Haus entscheidet)</h2>
+          <p class="sub-note">Nur Sie sehen bei der Prüfung Ihre eigenen internen Mitarbeiter &amp; KA-AZG-Status.</p>
+          <div id="incomingRequestsList"></div>
+        </div>
+        <div class="card">
+          <h2>Ausgehende Anfragen (von meinem Admin-Haus gestellt)</h2>
+          <p class="sub-note">Status-Übersicht der an Partner-Spitäler gesendeten Unterstützungsanfragen.</p>
+          <div id="outgoingRequestsList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: MITARBEITER & WÜNSCHE ==================== -->
     <section id="tab-employees" class="tab-panel">
       <div class="card">
-        <h2>Mitarbeiter anlegen / bearbeiten</h2>
+        <h2 id="empFormTitle">Mitarbeiter anlegen / bearbeiten</h2>
         <form id="employeeForm" class="form-grid">
           <input type="hidden" id="empId" />
-          <label>Name <input type="text" id="empName" placeholder="z. B. Dr. Anna Muster" required /></label>
+          <label>Name <input type="text" id="empName" placeholder="z. B. OA Dr. Anna Muster" required /></label>
           <label>Kürzel <input type="text" id="empShort" placeholder="z. B. AM" maxlength="6" required /></label>
           <label>Stammhaus <select id="empHospital" required></select></label>
           <label>
-            Job Description / Stellentyp
-            <input type="text" id="empJob" list="jobTypesList" placeholder="z. B. Facharzt, DGKP" required />
-            <datalist id="jobTypesList">
-              <option value="Facharzt"></option>
-              <option value="Assistenzarzt"></option>
-              <option value="DGKP"></option>
-              <option value="PFA"></option>
-            </datalist>
+            Stellentyp / Rolle
+            <input type="text" id="empJob" list="jobTypesList" placeholder="z. B. OA Anästhesie" required />
           </label>
-          <label>Anstellung (%) <input type="number" id="empPercent" min="10" max="100" value="100" required /></label>
-          <label>Soll-Stunden / Monat <input type="number" id="empMonthlyHours" min="10" max="260" step="0.5" value="173" required /></label>
+          <label>Anstellung (%) <input type="number" id="empPercent" min="10" max="100" step="1" value="100" required /></label>
+          <label>
+            Basis-Soll / Monat (h)
+            <input type="number" id="empMonthlyHours" min="0" max="260" step="0.5" value="173" required />
+          </label>
+          <label>
+            Start-Saldo ZA-Konto (h)
+            <input type="number" id="empInitialZa" min="-200" max="500" step="0.5" value="0" />
+          </label>
+          <label class="form-span-2">
+            Qualifikationen / Skills (Komma-getrennt)
+            <input type="text" id="empSkills" list="skillsList" placeholder="z. B. Notarzt, Intensiv, Regionalanästhesie" />
+          </label>
+          <div class="form-span-2">
+            <span style="display:block;font-size:0.8rem;font-weight:600;color:var(--text-soft);margin-bottom:0.2rem;">
+              Springer-Bereitschaft für andere Spitäler:
+            </span>
+            <div id="empSpringerHospitals" class="springer-picker"></div>
+          </div>
+          <label class="inline-check">
+            <input type="checkbox" id="empOptOut" />
+            <span>Individuelles Opt-Out (höheres Ø-Limit)</span>
+          </label>
+          <label class="inline-check">
+            <input type="checkbox" id="empManualHours" />
+            <span>Soll-Stunden manuell überschreiben</span>
+          </label>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Speichern</button>
             <button type="button" id="btnResetEmpForm" class="btn btn-secondary">Abbrechen</button>
@@ -136,7 +722,17 @@
       </div>
 
       <div class="card">
-        <h2>Angelegte Mitarbeiter</h2>
+        <div class="card-header">
+          <div>
+            <h2>Mitarbeiter-Stammdaten (<span id="empAdminScopeLabel">eigenes Admin-Haus</span>)</h2>
+            <span class="muted" style="font-size:0.78rem;">Fremde Spitäler werden aus Datenschutzgründen nur als anonyme Kopfzahl zusammengefasst.</span>
+          </div>
+          <label class="inline-check">
+            <input type="checkbox" id="showArchivedEmployees" />
+            <span>Archivierte anzeigen</span>
+          </label>
+        </div>
+        <div id="foreignEmployeesSummary" class="alert alert-info" hidden style="margin-bottom:0.8rem;"></div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -144,9 +740,10 @@
                 <th>Kürzel</th>
                 <th>Name</th>
                 <th>Stammhaus</th>
-                <th>Stellentyp</th>
-                <th>Anstellung</th>
-                <th>Soll-Std./Monat</th>
+                <th>Rolle</th>
+                <th>Skills</th>
+                <th>% / Eff. Soll (<span id="empTargetMonthTag">–</span>)</th>
+                <th>Opt-Out / ZA-Start</th>
                 <th>Aktionen</th>
               </tr>
             </thead>
@@ -154,105 +751,318 @@
           </table>
         </div>
       </div>
-    </section>
 
-    <!-- TAB 3: ADMIN & REGELN -->
-    <section id="tab-admin" class="tab-panel">
-      <details class="card accordion" open>
-        <summary>KA-AZG, Durchrechnung & Faktor 1,5 Einstellungen</summary>
-        <form id="rulesForm" class="form-grid">
-          <label>Max. Ø Wochenstunden (KA-AZG) <input type="number" id="ruleAvgMax" min="20" max="60" /></label>
-          <label>Max. Einzelwoche (Std.) <input type="number" id="ruleSingleMax" min="40" max="72" /></label>
-          <label>Durchrechnungszeitraum (Wochen) <input type="number" id="ruleCalcWeeks" min="1" max="52" /></label>
+      <!-- Wunschdienstplan -->
+      <div class="card">
+        <h2>Wunschdienstplan (Wunsch-Frei / Wunsch-Dienst)</h2>
+        <p class="sub-note">„Wunsch-Frei“-Tage erzeugen bei Verplanung automatisch eine gelbe Soft-Warnung im Dienstplan und im Einspring-Finder.</p>
+        <form id="wishForm" class="form-grid">
+          <label>Mitarbeiter <select id="wishEmployee" required></select></label>
+          <label>Datum <input type="date" id="wishDate" required /></label>
           <label>
-            Wochenstart (Durchrechnung)
-            <select id="ruleWeekStart">
-              <option value="1">Montag</option>
-              <option value="0">Sonntag</option>
-              <option value="6">Samstag</option>
+            Wunsch-Typ
+            <select id="wishType">
+              <option value="wunsch_frei">Wunsch-Frei</option>
+              <option value="wunsch_dienst">Wunsch-Dienst</option>
             </select>
           </label>
-          <label>Tägliche Mindestruhezeit (Std.) <input type="number" id="ruleDailyRest" min="8" max="24" /></label>
-          <label>Ruhezeit nach 24h-Dienst (Std.) <input type="number" id="rulePost24Rest" min="11" max="48" /></label>
-          <label>Wöchentliche Ruhezeit (Std.) <input type="number" id="ruleWeeklyRest" min="24" max="48" /></label>
-          <label>Nachtfenster Beginn <input type="time" id="ruleNightStart" /></label>
-          <label>Nachtfenster Ende <input type="time" id="ruleNightEnd" /></label>
-          <label>Faktor Nacht / Wochenende / Feiertag <input type="number" id="ruleFactorSpecial" step="0.1" min="1" max="2.5" /></label>
+          <label class="form-span-2">Notiz (optional) <input type="text" id="wishNote" placeholder="z. B. Familienfeier, Kurs" /></label>
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Regeln speichern</button>
+            <button type="submit" class="btn btn-primary">Wunsch erfassen</button>
           </div>
         </form>
-      </details>
-
-      <details class="card accordion" open>
-        <summary>Zeitfenster & Ziel-Belegung je Wochentag (inkl. Wochenende)</summary>
-        <form id="slotForm" class="form-grid">
-          <label>Spital <select id="slotHospital" required></select></label>
-          <label>
-            Wochentag
-            <select id="slotWeekday">
-              <option value="1">Montag</option>
-              <option value="2">Dienstag</option>
-              <option value="3">Mittwoch</option>
-              <option value="4">Donnerstag</option>
-              <option value="5">Freitag</option>
-              <option value="6">Samstag</option>
-              <option value="0">Sonntag</option>
-            </select>
-          </label>
-          <label>Zeitfenster-Name <input type="text" id="slotName" placeholder="z. B. Tagdienst / Nacht" required /></label>
-          <label>Von <input type="time" id="slotStart" value="07:30" required /></label>
-          <label>Bis <input type="time" id="slotEnd" value="16:00" required /></label>
-          <label>Stellentyp <input type="text" id="slotJobType" list="jobTypesList" value="Facharzt" required /></label>
-          <label>Ziel-Besetzung (Anzahl) <input type="number" id="slotTarget" min="1" max="50" value="1" required /></label>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Zeitfenster hinzufügen</button>
-          </div>
-        </form>
-        <div class="table-wrap" style="margin-top: 1rem;">
+        <div class="table-wrap mt-2">
           <table>
             <thead>
               <tr>
-                <th>Spital</th>
-                <th>Wochentag</th>
-                <th>Zeitfenster</th>
-                <th>Stellentyp</th>
-                <th>Ziel</th>
+                <th>Datum</th>
+                <th>Mitarbeiter</th>
+                <th>Typ</th>
+                <th>Notiz</th>
                 <th>Aktion</th>
               </tr>
             </thead>
-            <tbody id="slotTableBody"></tbody>
+            <tbody id="wishTableBody"></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: ADMIN & REGELN ==================== -->
+    <section id="tab-admin" class="tab-panel">
+      <!-- 1. KA-AZG, Soll-Berechnung & Bewertungsmatrix -->
+      <details class="card accordion" open>
+        <summary>1. KA-AZG-Arbeitszeitregeln, Feiertags-Sollreduktion, Pausen &amp; Bewertungsmatrix</summary>
+        <div class="accordion-body">
+          <form id="rulesForm">
+            <div class="form-grid">
+              <label>Max. Ø Wochenstunden (Standard) <input type="number" id="ruleAvgMax" min="20" max="60" step="0.5" /></label>
+              <label>Max. Ø Wochenstunden (Opt-Out) <input type="number" id="ruleOptOutMax" min="30" max="65" step="0.5" /></label>
+              <label>Max. Einzelwoche regulär (h) <input type="number" id="ruleSingleReg" min="40" max="72" step="0.5" /></label>
+              <label>Max. Einzelwoche inkl. 24h (h) <input type="number" id="ruleSingleExt" min="40" max="80" step="0.5" /></label>
+              <label>Durchrechnungszeitraum (Wochen) <input type="number" id="ruleCalcWeeks" min="1" max="52" /></label>
+              <label>
+                Wochenstart (Durchrechnung)
+                <select id="ruleWeekStart">
+                  <option value="1">Montag (Ende: Sonntag)</option>
+                  <option value="0">Sonntag (Ende: Samstag)</option>
+                  <option value="6">Samstag (Ende: Freitag)</option>
+                  <option value="5">Freitag (Ende: Donnerstag)</option>
+                </select>
+              </label>
+              <label>Tägliche Mindestruhezeit (h) <input type="number" id="ruleDailyRest" min="8" max="24" step="0.5" /></label>
+              <label>Ruhezeit nach 24h/25h-Dienst (h) <input type="number" id="rulePost24Rest" min="11" max="48" step="0.5" /></label>
+              <label>Wöchentliche Ruhezeit (h) <input type="number" id="ruleWeeklyRest" min="24" max="60" step="0.5" /></label>
+              <label>Max. Wochenenden in Folge <input type="number" id="ruleMaxConsecWe" min="1" max="6" /></label>
+              <label>Wochen-Vollzeitbasis (h/Woche) <input type="number" id="ruleWeeklyFullTime" min="20" max="50" step="0.5" /></label>
+              <label>Vollzeit-Referenz / Monat (h) <input type="number" id="ruleFullTimeHours" min="120" max="220" step="0.5" /></label>
+              <label class="form-span-2">
+                Feiertags-Sollberechnung (Monats-Soll)
+                <select id="ruleTargetHoursMode">
+                  <option value="calendar">Kalenderbasiert: (Werktage Mo–Fr − Feiertage) × Tages-Soll (Standard AT)</option>
+                  <option value="fixed_minus_holidays">Pauschalbasis (z. B. 173 h × %) minus Werktags-Feiertage</option>
+                  <option value="fixed_raw">Pauschalbasis ohne Feiertags-Abzug</option>
+                </select>
+              </label>
+              <label>Überstunden-Schwelle Normaldienst (h) <input type="number" id="ruleOvertimeThreshold" min="6" max="16" step="0.5" /></label>
+            </div>
+
+            <fieldset class="fieldset-box">
+              <legend>Nachtfenster &amp; Wertungsfaktoren (Zeitscheiben-Engine – KA-AZG bleibt immer 1,0x!)</legend>
+              <div class="form-grid">
+                <label>Nachtfenster Beginn <input type="time" id="ruleNightStart" /></label>
+                <label>Nachtfenster Ende <input type="time" id="ruleNightEnd" /></label>
+                <label>Faktor Normalzeit <input type="number" id="ruleFactorNormal" step="0.1" min="1" max="3" /></label>
+                <label>Faktor Nachtzeit <input type="number" id="ruleFactorNight" step="0.1" min="1" max="3" /></label>
+                <label>Faktor Wochenende <input type="number" id="ruleFactorWeekend" step="0.1" min="1" max="3" /></label>
+                <label>Faktor Feiertag <input type="number" id="ruleFactorHoliday" step="0.1" min="1" max="3" /></label>
+                <label>Faktor Überstunden <input type="number" id="ruleFactorOvertime" step="0.1" min="1" max="3" /></label>
+              </div>
+            </fieldset>
+
+            <fieldset class="fieldset-box">
+              <legend>Konfigurierbare Ruhepausen je Schichttyp (Abzug ab Schwelle)</legend>
+              <div class="form-grid">
+                <label>Normaldienst: Schwelle (h) <input type="number" id="breakNormalThr" min="0" max="12" step="0.5" /></label>
+                <label>Normaldienst: Pause (Min.) <input type="number" id="breakNormalMin" min="0" max="120" step="5" /></label>
+                <label>Nachtdienst: Schwelle (h) <input type="number" id="breakNightThr" min="0" max="12" step="0.5" /></label>
+                <label>Nachtdienst: Pause (Min.) <input type="number" id="breakNightMin" min="0" max="120" step="5" /></label>
+                <label>24h-Dienst: Pause (Min.) <input type="number" id="break24Min" min="0" max="120" step="5" /></label>
+                <label>25h-Dienst: Pause (Min.) <input type="number" id="break25Min" min="0" max="120" step="5" /></label>
+                <label>Rufbereitschaft-Einsatz: Pause (Min.) <input type="number" id="breakRbMin" min="0" max="120" step="5" /></label>
+              </div>
+            </fieldset>
+
+            <div class="form-actions mt-2">
+              <button type="submit" class="btn btn-primary">Regeln speichern</button>
+            </div>
+          </form>
         </div>
       </details>
 
-      <details class="card accordion">
-        <summary>Spitäler verwalten</summary>
-        <form id="hospitalForm" class="form-grid">
-          <label>Neues Spital <input type="text" id="newHospitalName" placeholder="z. B. LKH Feldkirch" required /></label>
-          <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Spital hinzufügen</button>
+      <!-- 2. Zeitfenster & Ziel-Belegung mit Wochentags-Gültigkeit & Kopieren -->
+      <details class="card accordion" open>
+        <summary>2. Dienst-Zeitfenster &amp; Ziel-Belegung je Wochentag (Mo–So, inkl. Mehrfach-Auswahl)</summary>
+        <div class="accordion-body">
+          <form id="slotForm">
+            <input type="hidden" id="slotId" />
+            <div class="form-grid">
+              <label>Spital <select id="slotHospital" required></select></label>
+              <label>Zeitfenster-Name <input type="text" id="slotName" placeholder="z. B. OP-Tagdienst OA" required /></label>
+              <label>Von <input type="time" id="slotStart" value="07:30" required /></label>
+              <label>Bis <input type="time" id="slotEnd" value="16:00" required /></label>
+              <label>Rolle / Stellentyp <input type="text" id="slotJobType" list="jobTypesList" value="OA Anästhesie" required /></label>
+              <label>Pflicht-Skill (optional) <input type="text" id="slotSkill" list="skillsList" placeholder="z. B. Notarzt" /></label>
+              <label>Ziel-Besetzung <input type="number" id="slotTarget" min="1" max="50" value="1" required /></label>
+              <label class="inline-check">
+                <input type="checkbox" id="slotIsStandby" />
+                <span>Rufbereitschafts-Fenster</span>
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" id="slotSkipHolidays" />
+                <span>An Feiertagen aussetzen</span>
+              </label>
+            </div>
+
+            <div class="fieldset-box">
+              <div class="flex-row" style="justify-content:space-between;">
+                <strong style="font-size:0.8rem;color:var(--petrol);">Gültig für folgende Wochentage:</strong>
+                <div class="flex-row">
+                  <button type="button" class="btn btn-sm btn-secondary" data-wd-preset="slot:mofr">Mo–Fr</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-wd-preset="slot:saso">Sa–So</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-wd-preset="slot:all">Alle</button>
+                </div>
+              </div>
+              <div class="weekday-picker">
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="1" checked /> Mo</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="2" /> Di</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="3" /> Mi</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="4" /> Do</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="5" /> Fr</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="6" /> Sa</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="0" /> So</label>
+              </div>
+            </div>
+
+            <div class="form-actions mt-1">
+              <button type="submit" id="slotSubmitBtn" class="btn btn-primary">Zeitfenster speichern</button>
+              <button type="button" id="btnResetSlotForm" class="btn btn-secondary">Abbrechen</button>
+            </div>
+          </form>
+
+          <div class="flex-row mt-2" style="margin-bottom:0.6rem;">
+            <label style="flex-direction:row;align-items:center;gap:0.45rem;">
+              Filter Spital:
+              <select id="slotFilterHospital" style="width:auto;"></select>
+            </label>
           </div>
-        </form>
-        <ul id="hospitalList" class="chip-list"></ul>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Spital</th>
+                  <th>Wochentag</th>
+                  <th>Zeitfenster</th>
+                  <th>Rolle / Skill</th>
+                  <th>Typ</th>
+                  <th>Ziel</th>
+                  <th>Aktionen</th>
+                </tr>
+              </thead>
+              <tbody id="slotTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+
+      <!-- 3. Spitäler & Abteilungen -->
+      <details class="card accordion">
+        <summary>3. Spitäler &amp; Standorte verwalten (CRUD)</summary>
+        <div class="accordion-body">
+          <form id="hospitalForm" class="form-grid">
+            <input type="hidden" id="hospitalId" />
+            <label>Spitalname <input type="text" id="hospitalName" placeholder="z. B. LKH Feldkirch" required /></label>
+            <label>Abteilung / Bereich <input type="text" id="hospitalDept" placeholder="z. B. Anästhesie &amp; Intensivmedizin" /></label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Spital speichern</button>
+              <button type="button" id="btnResetHospitalForm" class="btn btn-secondary">Abbrechen</button>
+            </div>
+          </form>
+          <div id="hospitalList" class="hospital-grid"></div>
+        </div>
+      </details>
+
+      <!-- 4. Feiertagskalender inkl. Soll-Reduktion -->
+      <details class="card accordion">
+        <summary>4. Österreichischer &amp; Vorarlberger Feiertagskalender (inkl. Soll-Reduktion)</summary>
+        <div class="accordion-body">
+          <div class="two-col">
+            <div>
+              <h3>Automatische Feiertage (Jahr wählen)</h3>
+              <label style="max-width:140px;margin-bottom:0.6rem;">
+                Jahr
+                <input type="number" id="holidayPreviewYear" min="2020" max="2050" />
+              </label>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Datum</th><th>Bezeichnung</th><th>Art</th><th>Soll-Reduktion</th></tr>
+                  </thead>
+                  <tbody id="holidayPreviewBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h3>Landes- &amp; Sonderfeiertage pflegen</h3>
+              <form id="customHolidayForm" class="form-grid">
+                <label>Datum (MM-TT oder JJJJ-MM-TT) <input type="text" id="chDate" placeholder="03-19" required /></label>
+                <label>Bezeichnung <input type="text" id="chName" placeholder="z. B. Josefstag" required /></label>
+                <label>Faktor-Override (optional) <input type="number" id="chFactor" step="0.1" min="1" max="3" placeholder="Standard" /></label>
+                <label>Soll-Abzug (Taganteil) <input type="number" id="chReductionWeight" step="0.5" min="0" max="1" value="1" /></label>
+                <label class="inline-check">
+                  <input type="checkbox" id="chRecurring" checked />
+                  <span>Jährlich wiederkehrend</span>
+                </label>
+                <label class="inline-check">
+                  <input type="checkbox" id="chReducesTarget" checked />
+                  <span>Reduziert Monats-Soll</span>
+                </label>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">Hinzufügen</button>
+                </div>
+              </form>
+              <div class="table-wrap mt-1">
+                <table>
+                  <thead>
+                    <tr><th>Datum</th><th>Name</th><th>Faktor</th><th>Soll-Abzug</th><th>Aktion</th></tr>
+                  </thead>
+                  <tbody id="customHolidayBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <!-- 5. Backup & Datenschutz -->
+      <details class="card accordion">
+        <summary>5. Datenhaltung, Cache-Hinweis &amp; Backup (Live / Test)</summary>
+        <div class="accordion-body">
+          <div class="alert alert-warn">
+            <strong>Wichtiger Hinweis zur Browser-Speicherung:</strong>
+            Alle Daten werden ausschließlich lokal in diesem Browser gespeichert. Das Löschen des Browser-Caches bzw. der Websitedaten entfernt sämtliche Einstellungen, Mitarbeiter und Pläne unwiderruflich. Bitte regelmäßig ein JSON-Backup exportieren.
+          </div>
+          <p class="sub-note mt-1">
+            Aktive Umgebung: <strong id="backupEnvLabel">LIVE</strong> ·
+            Speicherschlüssel: <code id="backupStorageKey">vlbg_ressourcenplan_live</code>
+          </p>
+          <div class="flex-row">
+            <button type="button" id="btnExportJson2" class="btn btn-primary">JSON-Backup herunterladen</button>
+            <label class="btn btn-secondary file-label" tabindex="0">
+              JSON-Backup importieren
+              <input type="file" id="inputImportJson2" accept=".json,application/json" hidden />
+            </label>
+          </div>
+        </div>
       </details>
     </section>
 
-    <!-- TAB 4: AUSWERTUNG & VERRECHNUNG -->
+    <!-- ==================== TAB 5: AUSWERTUNG & VERRECHNUNG ==================== -->
     <section id="tab-reports" class="tab-panel">
-      <div class="card">
-        <h2>Mitarbeiter-Monatsübersicht (Soll / Ist / 1,5x Wertung)</h2>
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <label>
+            Monat
+            <select id="reportMonthInput"></select>
+          </label>
+        </div>
+        <div class="toolbar-group">
+          <button id="btnExportEmpPng" class="btn btn-accent" type="button">Übersicht als Bild (.png)</button>
+          <button id="btnExportXlsx2" class="btn btn-primary" type="button">Alle Berichte als Excel (.xlsx)</button>
+        </div>
+      </div>
+
+      <div id="empReportExportArea" class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="empReportTitle">Mitarbeiter-Monatsübersicht</h2>
+            <span class="muted" style="font-size:0.8rem;">Basis-Soll − Feiertags-Reduktion = Eff. Soll, Ist KA-AZG (1,0x), Wertung, offene Reststunden, ZA-Konto &amp; Fairness</span>
+          </div>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Mitarbeiter</th>
                 <th>Stammhaus</th>
-                <th>Soll (Monat)</th>
+                <th>Eff. Soll (inkl. FT-Abzug)</th>
                 <th>Ist KA-AZG (1,0x)</th>
-                <th>Wertungszeit (inkl. 1,5x)</th>
-                <th>Differenz</th>
-                <th>Urlaub / ZA</th>
+                <th>Ø Durchrechnung</th>
+                <th>Wertungszeit</th>
+                <th>Diff. / Offene Std. / ZA</th>
+                <th>Abwesenheiten</th>
+                <th>Fairness (WE/FT/N/24h)</th>
+                <th data-export-hide>Aktionen</th>
               </tr>
             </thead>
             <tbody id="reportEmpBody"></tbody>
@@ -261,7 +1071,26 @@
       </div>
 
       <div class="card">
-        <h2>Verrechnungsbericht (Verleihung zwischen Spitälern)</h2>
+        <div class="card-header">
+          <h2>Verrechnungsbericht (Verleihung zwischen Spitälern)</h2>
+          <span id="loanTotalBadge" class="pill pill-loan">Summe: 0 h</span>
+        </div>
+        <h3>Zusammenfassung nach Spital-Paar</h3>
+        <div class="table-wrap" style="margin-bottom:1rem;">
+          <table>
+            <thead>
+              <tr>
+                <th>Stammhaus (stellt ab)</th>
+                <th>Einsatzspital (empfängt)</th>
+                <th>Einsätze</th>
+                <th>KA-AZG Std. (1,0x)</th>
+                <th>Verrechnungs-Std. (inkl. Faktoren)</th>
+              </tr>
+            </thead>
+            <tbody id="reportLoanSummaryBody"></tbody>
+          </table>
+        </div>
+        <h3>Einzelnachweise</h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -269,9 +1098,10 @@
                 <th>Datum</th>
                 <th>Mitarbeiter</th>
                 <th>Stammhaus</th>
-                <th>Einsatz-Spital</th>
+                <th>Einsatzspital</th>
+                <th>Schicht</th>
                 <th>KA-AZG Std.</th>
-                <th>Verrechnungs-Std. (inkl. 1,5x)</th>
+                <th>Verrechnungs-Std.</th>
               </tr>
             </thead>
             <tbody id="reportLoanBody"></tbody>
@@ -279,11 +1109,240 @@
         </div>
       </div>
     </section>
+
+    <!-- ==================== TAB 6: AUDIT-LOG ==================== -->
+    <section id="tab-audit" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Lokales Audit-Log (<span id="auditEnvLabel">LIVE</span>)</h2>
+          <div class="flex-row">
+            <select id="auditCategoryFilter" style="width:auto;">
+              <option value="">Alle Kategorien</option>
+              <option value="Dienstplan">Dienstplan</option>
+              <option value="Soll/Ist">Soll/Ist</option>
+              <option value="Schichttausch">Schichttausch</option>
+              <option value="Ressourcen-Anfrage">Ressourcen-Anfrage</option>
+              <option value="Mitarbeiter">Mitarbeiter</option>
+              <option value="Admin">Admin</option>
+              <option value="Backup">Backup</option>
+              <option value="System">System</option>
+            </select>
+            <input type="text" id="auditSearch" placeholder="Suchen..." style="width:200px;" />
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:165px;">Zeitstempel</th>
+                <th style="width:140px;">Kategorie</th>
+                <th style="width:220px;">Aktion</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="footer">
-    <span>Ressourcenplan Vorarlberg · Lokale Speicherung im Browser (kein Server-Upload)</span>
-    <button id="btnResetDemo" class="btn-link">Auf Demo-Daten zurücksetzen</button>
+    <span>Ressourcenplan Vorarlberg v2.1 · 100 % Client-Side auf GitHub Pages · Keine Server-Übertragung</span>
+    <span id="footerEnvInfo">Aktive Umgebung: LIVE</span>
   </footer>
+
+  <!-- DataLists -->
+  <datalist id="jobTypesList">
+    <option value="OA Anästhesie"></option>
+    <option value="FA Anästhesie"></option>
+    <option value="AA Anästhesie"></option>
+    <option value="DGKP Anästhesie"></option>
+    <option value="DGKP Aufwachraum / Intensiv"></option>
+    <option value="Facharzt"></option>
+    <option value="Oberarzt"></option>
+    <option value="Assistenzarzt"></option>
+    <option value="DGKP"></option>
+    <option value="PFA"></option>
+  </datalist>
+  <datalist id="skillsList">
+    <option value="Notarzt"></option>
+    <option value="Intensiv"></option>
+    <option value="OP-Koordination"></option>
+    <option value="Kinderanästhesie"></option>
+    <option value="Regionalanästhesie"></option>
+    <option value="Schockraum"></option>
+    <option value="Schmerztherapie"></option>
+    <option value="Sonografie"></option>
+    <option value="Anästhesie-Sonderausbildung"></option>
+    <option value="Intensiv-Sonderausbildung"></option>
+    <option value="Triage"></option>
+  </datalist>
+
+  <!-- ==================== MODAL 1: DIENST-DETAILS, KOPIEREN & SOLL/IST ==================== -->
+  <div id="modalShiftDetail" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="shiftDetailTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="shiftDetailTitle">Dienst-Details, Kopieren &amp; Soll-/Ist-Abgleich</h3>
+        <button type="button" class="modal-close" data-close-modal="modalShiftDetail" aria-label="Schließen">×</button>
+      </div>
+      <div class="modal-body" id="shiftDetailBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger" id="btnDetailDeleteShift">Dienst löschen</button>
+        <button type="button" class="btn btn-soft" id="btnDetailMoveSwap">⇄ Verschieben / Tauschen</button>
+        <button type="button" class="btn btn-secondary" id="btnDetailFindReplacement">🔎 Einspringer suchen</button>
+        <button type="button" class="btn btn-secondary" data-close-modal="modalShiftDetail">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: EINSPRING-FINDER ==================== -->
+  <div id="modalFinder" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finderTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="finderTitle">🔎 Einspring-Finder (Ausfallmanagement)</h3>
+        <button type="button" class="modal-close" data-close-modal="modalFinder" aria-label="Schließen">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="finderForm" class="form-grid">
+          <label>Datum <input type="date" id="finderDate" required /></label>
+          <label>Einsatz-Spital <select id="finderHospital" required></select></label>
+          <label>
+            Schichttyp
+            <select id="finderType">
+              <option value="normal">Normaldienst</option>
+              <option value="nacht">Nachtdienst</option>
+              <option value="24h">24h-Dienst</option>
+              <option value="25h">25h-Dienst</option>
+              <option value="rufbereitschaft">Rufbereitschaft</option>
+            </select>
+          </label>
+          <label>Von <input type="time" id="finderStart" value="07:30" required /></label>
+          <label>Bis <input type="time" id="finderEnd" value="16:00" required /></label>
+          <label>Rolle / Stellentyp <input type="text" id="finderJobType" list="jobTypesList" placeholder="Alle" /></label>
+          <label>Pflicht-Skill <input type="text" id="finderSkill" list="skillsList" placeholder="Optional" /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Geeignete suchen</button>
+          </div>
+        </form>
+        <div id="finderResults" class="mt-2"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modalFinder">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: DIENST VERSCHIEBEN / SCHICHTTAUSCH ==================== -->
+  <div id="modalSwap" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="swapTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="swapTitle">⇄ Dienst verschieben oder tauschen</h3>
+        <button type="button" class="modal-close" data-close-modal="modalSwap" aria-label="Schließen">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="mode-tabs" role="tablist">
+          <button type="button" id="btnModeMove" class="active" data-swap-mode="move">→ Dienst verschieben (1 MA → anderer MA)</button>
+          <button type="button" id="btnModeSwap" data-swap-mode="swap">⇄ Zwei Dienste tauschen (A ⇄ B)</button>
+        </div>
+
+        <!-- Modus: Verschieben -->
+        <div id="moveModePanel">
+          <div class="form-grid form-grid-wide">
+            <label>Dienst auswählen <select id="moveShiftSelect"></select></label>
+            <label>Neuer Mitarbeiter <select id="moveTargetEmployee"></select></label>
+            <label>Neues Datum (optional ändern) <input type="date" id="moveTargetDate" /></label>
+          </div>
+          <div class="flex-row mt-1">
+            <button type="button" id="btnCheckMove" class="btn btn-soft">Verschiebung prüfen</button>
+          </div>
+          <div id="moveResult" class="mt-2"></div>
+        </div>
+
+        <!-- Modus: Tauschen -->
+        <div id="swapModePanel" hidden>
+          <div class="form-grid form-grid-wide">
+            <label>Schicht A <select id="swapShiftA"></select></label>
+            <label>Schicht B <select id="swapShiftB"></select></label>
+          </div>
+          <div class="flex-row mt-1">
+            <button type="button" id="btnCheckSwap" class="btn btn-soft">Tausch prüfen</button>
+          </div>
+          <div id="swapResult" class="mt-2"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnExecuteMove" class="btn btn-primary" disabled>Dienst verschieben</button>
+        <button type="button" id="btnExecuteSwap" class="btn btn-primary" disabled hidden>Tausch durchführen</button>
+        <button type="button" class="btn btn-secondary" data-close-modal="modalSwap">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: RESSOURCEN-ANFRAGE BEARBEITEN ==================== -->
+  <div id="modalFulfillRequest" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="fulfillReqTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="fulfillReqTitle">Ressourcen-Anfrage prüfen &amp; beantworten</h3>
+        <button type="button" class="modal-close" data-close-modal="modalFulfillRequest" aria-label="Schließen">×</button>
+      </div>
+      <div class="modal-body" id="fulfillReqBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger" id="btnRejectRequest">Anfrage ablehnen</button>
+        <button type="button" class="btn btn-secondary" data-close-modal="modalFulfillRequest">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 5: JSON-IMPORT BESTÄTIGUNG ==================== -->
+  <div id="modalImportConfirm" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="importConfirmTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="importConfirmTitle">JSON-Backup importieren</h3>
+        <button type="button" class="modal-close" data-close-modal="modalImportConfirm" aria-label="Schließen">×</button>
+      </div>
+      <div class="modal-body" id="importConfirmBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modalImportConfirm">Abbrechen</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmImport">Jetzt importieren</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 6: AUTO-VORSCHLAG DIENSTPLAN ==================== -->
+  <div id="modalAutoPlan" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="autoPlanTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="autoPlanTitle">✨ Auto-Vorschlag für Dienstplan erstellen</h3>
+        <button type="button" class="modal-close" data-close-modal="modalAutoPlan" aria-label="Schließen">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="autoPlanForm" class="form-grid">
+          <label>Ziel-Monat <select id="autoPlanMonth"></select></label>
+          <label>Spital <input type="text" id="autoPlanHospitalDisplay" readonly /></label>
+          <label>Ausgleichs-Iterationen <input type="number" id="autoPlanIterations" min="1" max="6" value="3" /></label>
+          <label class="inline-check">
+            <input type="checkbox" id="autoPlanRespectWishes" checked />
+            <span>Mitarbeiterwünsche berücksichtigen</span>
+          </label>
+          <label class="inline-check">
+            <input type="checkbox" id="autoPlanReplaceOld" checked />
+            <span>Vorherige Auto-Vorschläge ersetzen</span>
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Vorschlag berechnen</button>
+          </div>
+        </form>
+        <div id="autoPlanResult" class="mt-2"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnApplyAutoPlan" class="btn btn-primary" disabled>Vorschlag in Dienstplan übernehmen</button>
+        <button type="button" class="btn btn-secondary" data-close-modal="modalAutoPlan">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 </body>
 </html>
