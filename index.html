@@ -34,7 +34,7 @@
           <span class="badge">Vorarlberg</span>
           <span id="topbarEnvBadge" class="badge-env">LIVE</span>
         </h1>
-        <span class="subtitle">KA-AZG &amp; Spital-Schichtplanung · v2.2 Client-Side Prototyp</span>
+        <span class="subtitle">KA-AZG &amp; Spital-Schichtplanung · v2.3 Client-Side Prototyp</span>
       </div>
     </div>
 
@@ -422,6 +422,7 @@
           <div style="display:flex;flex-direction:column;gap:0.28rem;">
             <span style="font-size:0.8rem;font-weight:600;color:var(--text-soft);">Ansicht</span>
             <div class="segmented" role="group" aria-label="Dienstplan-Ansicht wählen">
+              <button type="button" data-plan-view="matrix" title="Klassische Matrix: Mitarbeiter × Tage (gruppiert nach Rolle)">⊞ Matrix</button>
               <button type="button" data-plan-view="calendar_weeks" title="1 Kalenderwoche pro Zeile (Mo–So), so viele Zeilen wie für das Monat nötig">▦ Kalenderwochen</button>
               <button type="button" data-plan-view="month" class="active" title="1 Tag pro Zeile (detaillierte Tagesliste)">☰ Tagesliste</button>
               <button type="button" data-plan-view="week" title="Einzelne Woche im Detail">◫ Einzelwoche</button>
@@ -561,6 +562,7 @@
               <button type="button" id="btnPlanNextMonth" class="btn btn-sm btn-secondary" title="Nächster Monat">▶</button>
             </div>
             <div class="segmented" role="group" aria-label="Schnell-Umschalter Ansicht" data-export-hide>
+              <button type="button" data-plan-view="matrix" title="Mitarbeiter × Tage">⊞ Matrix</button>
               <button type="button" data-plan-view="calendar_weeks" title="1 Kalenderwoche pro Zeile (Mo–So)">▦ Kalenderwochen</button>
               <button type="button" data-plan-view="month" class="active" title="1 Tag pro Zeile">☰ Tagesliste</button>
               <button type="button" data-plan-view="week" title="Einzelne Woche">◫ Woche</button>
@@ -579,6 +581,8 @@
             <span class="pill pill-info">Rufbereitschaft</span>
           </div>
         </div>
+        <div id="planRoleFilterBar" class="role-filter-bar" data-export-hide></div>
+        <div id="matrixPaintBar" class="paint-bar" hidden data-export-hide></div>
         <div id="planActiveFilterBar" class="active-filter-bar" hidden>
           <span id="planActiveFilterText">Filter aktiv</span>
           <button type="button" id="btnClearPlanFilter" class="btn btn-sm btn-secondary">Filter aufheben (alle anzeigen)</button>
@@ -732,9 +736,30 @@
             <h2>Mitarbeiter-Stammdaten (<span id="empAdminScopeLabel">eigenes Admin-Haus</span>)</h2>
             <span class="muted" style="font-size:0.78rem;">Fremde Spitäler werden aus Datenschutzgründen nur als anonyme Kopfzahl zusammengefasst.</span>
           </div>
-          <label class="inline-check">
-            <input type="checkbox" id="showArchivedEmployees" />
-            <span>Archivierte anzeigen</span>
+          <div class="flex-row">
+            <button type="button" id="btnDownloadEmpCsvTemplate" class="btn btn-sm btn-secondary">CSV-Vorlage</button>
+            <label class="btn btn-sm btn-soft file-label" tabindex="0">
+              CSV / Excel Import
+              <input type="file" id="inputImportEmployees" accept=".csv,.xlsx,.xls" hidden />
+            </label>
+            <label class="inline-check">
+              <input type="checkbox" id="showArchivedEmployees" />
+              <span>Archivierte</span>
+            </label>
+          </div>
+        </div>
+        <div class="form-grid" style="margin-bottom:0.85rem;">
+          <label>Suche (Name / Kürzel / Skill) <input type="text" id="empSearch" placeholder="z. B. Notarzt, Berger, OA" /></label>
+          <label>Rolle filtern <select id="empRoleFilter"><option value="">Alle Rollen</option></select></label>
+          <label>
+            Eigenschaft
+            <select id="empAttrFilter">
+              <option value="">Alle</option>
+              <option value="fulltime">Vollzeit (100 %)</option>
+              <option value="parttime">Teilzeit (&lt; 100 %)</option>
+              <option value="springer">Nur Springer</option>
+              <option value="optout">Nur Opt-Out</option>
+            </select>
           </label>
         </div>
         <div id="foreignEmployeesSummary" class="alert alert-info" hidden style="margin-bottom:0.8rem;"></div>
@@ -829,6 +854,13 @@
                   <option value="fixed_raw">Pauschalbasis ohne Feiertags-Abzug</option>
                 </select>
               </label>
+              <label>
+                Deckung bei Komma-Soll
+                <select id="ruleFractionalMode">
+                  <option value="time_ratio">Zeitanteil (volle Schicht = 1,0 · halbe = 0,5)</option>
+                  <option value="headcount">Kopfzahl (immer 1,0 je Person)</option>
+                </select>
+              </label>
               <label>Überstunden-Schwelle Normaldienst (h) <input type="number" id="ruleOvertimeThreshold" min="6" max="16" step="0.5" /></label>
             </div>
 
@@ -865,20 +897,18 @@
         </div>
       </details>
 
-      <!-- 2. Zeitfenster & Ziel-Belegung mit Wochentags-Gültigkeit & Kopieren -->
+      <!-- 2. Zeitfenster & Ziel-Belegung mit Stellentyp-Soll-Matrix -->
       <details class="card accordion" open>
-        <summary>2. Dienst-Zeitfenster &amp; Ziel-Belegung je Wochentag (Mo–So, inkl. Mehrfach-Auswahl)</summary>
+        <summary>2. Schichten, Wochentage &amp; Ziel-Belegung je Stellentyp (inkl. Kommazahlen)</summary>
         <div class="accordion-body">
           <form id="slotForm">
             <input type="hidden" id="slotId" />
             <div class="form-grid">
               <label>Spital <select id="slotHospital" required></select></label>
-              <label>Zeitfenster-Name <input type="text" id="slotName" placeholder="z. B. OP-Tagdienst OA" required /></label>
+              <label>Schicht-Name <input type="text" id="slotName" placeholder="z. B. OP-Tagdienst" required /></label>
               <label>Von <input type="time" id="slotStart" value="07:30" required /></label>
               <label>Bis <input type="time" id="slotEnd" value="16:00" required /></label>
-              <label>Rolle / Stellentyp <input type="text" id="slotJobType" list="jobTypesList" value="OA Anästhesie" required /></label>
               <label>Pflicht-Skill (optional) <input type="text" id="slotSkill" list="skillsList" placeholder="z. B. Notarzt" /></label>
-              <label>Ziel-Besetzung <input type="number" id="slotTarget" min="1" max="50" value="1" required /></label>
               <label class="inline-check">
                 <input type="checkbox" id="slotIsStandby" />
                 <span>Rufbereitschafts-Fenster</span>
@@ -900,17 +930,28 @@
               </div>
               <div class="weekday-picker">
                 <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="1" checked /> Mo</label>
-                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="2" /> Di</label>
-                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="3" /> Mi</label>
-                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="4" /> Do</label>
-                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="5" /> Fr</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="2" checked /> Di</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="3" checked /> Mi</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="4" checked /> Do</label>
+                <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="5" checked /> Fr</label>
                 <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="6" /> Sa</label>
                 <label class="wd-pill"><input type="checkbox" class="slot-wd-cb" value="0" /> So</label>
               </div>
             </div>
 
+            <div class="fieldset-box">
+              <div class="flex-row" style="justify-content:space-between;">
+                <strong style="font-size:0.8rem;color:var(--petrol);">Soll-Besetzung je Stellentyp (0/leer = nicht benötigt · Kommazahlen wie 0,5 oder 1,5 optional möglich):</strong>
+              </div>
+              <div id="slotRoleMatrix" class="slot-role-grid"></div>
+              <div class="flex-row mt-1">
+                <input type="text" id="slotExtraRole" list="jobTypesList" placeholder="Weiterer Stellentyp (optional)" style="max-width:260px;" />
+                <input type="number" id="slotExtraTarget" min="0" max="50" step="0.25" placeholder="Soll (z. B. 1)" style="max-width:130px;" />
+              </div>
+            </div>
+
             <div class="form-actions mt-1">
-              <button type="submit" id="slotSubmitBtn" class="btn btn-primary">Zeitfenster speichern</button>
+              <button type="submit" id="slotSubmitBtn" class="btn btn-primary">Schicht / Ziel-Belegung speichern</button>
               <button type="button" id="btnResetSlotForm" class="btn btn-secondary">Abbrechen</button>
             </div>
           </form>
@@ -1153,7 +1194,7 @@
   </main>
 
   <footer class="footer">
-    <span>Ressourcenplan Vorarlberg v2.2 · 100 % Client-Side auf GitHub Pages · Keine Server-Übertragung</span>
+    <span>Ressourcenplan Vorarlberg v2.3 · 100 % Client-Side auf GitHub Pages · Keine Server-Übertragung</span>
     <span id="footerEnvInfo">Aktive Umgebung: LIVE</span>
   </footer>
 
@@ -1194,6 +1235,7 @@
       <div class="modal-body" id="shiftDetailBody"></div>
       <div class="modal-footer">
         <button type="button" class="btn btn-danger" id="btnDetailDeleteShift">Dienst löschen</button>
+        <button type="button" class="btn btn-accent" id="btnDetailSickRescue">🤒 Ausfall / Krank</button>
         <button type="button" class="btn btn-soft" id="btnDetailMoveSwap">⇄ Verschieben / Tauschen</button>
         <button type="button" class="btn btn-secondary" id="btnDetailFindReplacement">🔎 Einspringer suchen</button>
         <button type="button" class="btn btn-secondary" data-close-modal="modalShiftDetail">Schließen</button>
@@ -1327,6 +1369,10 @@
           <label>Spital <input type="text" id="autoPlanHospitalDisplay" readonly /></label>
           <label>Ausgleichs-Iterationen <input type="number" id="autoPlanIterations" min="1" max="6" value="3" /></label>
           <label class="inline-check">
+            <input type="checkbox" id="autoPlanCapTarget" checked />
+            <span>Nicht über 100 % Monats-Soll einplanen</span>
+          </label>
+          <label class="inline-check">
             <input type="checkbox" id="autoPlanRespectWishes" checked />
             <span>Mitarbeiterwünsche berücksichtigen</span>
           </label>
@@ -1343,6 +1389,74 @@
       <div class="modal-footer">
         <button type="button" id="btnApplyAutoPlan" class="btn btn-primary" disabled>Vorschlag in Dienstplan übernehmen</button>
         <button type="button" class="btn btn-secondary" data-close-modal="modalAutoPlan">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 7: 1-KLICK KRANKENSTANDS-ASSISTENT ==================== -->
+  <div id="modalSickRescue" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sickRescueTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="sickRescueTitle">🤒 Ausfall- &amp; Krankenstands-Assistent</h3>
+        <button type="button" class="modal-close" data-close-modal="modalSickRescue" aria-label="Schließen">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="sickRescueForm" class="form-grid">
+          <input type="hidden" id="sickEmpId" />
+          <label>Mitarbeiter <input type="text" id="sickEmpName" readonly /></label>
+          <label>Krank von <input type="date" id="sickStartDate" required /></label>
+          <label>Krank bis <input type="date" id="sickEndDate" required /></label>
+          <label>Hinweis <input type="text" id="sickNote" placeholder="z. B. Kurzfristige Krankmeldung" /></label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-danger-solid">Krankenstand erfassen &amp; Dienste ersetzen</button>
+          </div>
+        </form>
+        <div id="sickRescueResults" class="mt-2"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modalSickRescue">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 8: SCHNELLE MEHRTAGES-ABWESENHEIT JE MITARBEITER ==================== -->
+  <div id="modalQuickAbsence" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="quickAbsTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="quickAbsTitle">+ Abwesenheit / Seminar erfassen</h3>
+        <button type="button" class="modal-close" data-close-modal="modalQuickAbsence" aria-label="Schließen">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="quickAbsForm" class="form-grid">
+          <input type="hidden" id="quickAbsEmpId" />
+          <label>Mitarbeiter <input type="text" id="quickAbsEmpName" readonly /></label>
+          <label>
+            Art
+            <select id="quickAbsType">
+              <option value="urlaub">Urlaub</option>
+              <option value="za">Zeitausgleich (ZA)</option>
+              <option value="seminar">Seminar / Kongress</option>
+              <option value="fortbildung">Fortbildung</option>
+              <option value="krankenstand">Krankenstand</option>
+              <option value="pflegeurlaub">Pflegefreistellung</option>
+              <option value="sonderurlaub">Sonderurlaub / Freistellung</option>
+              <option value="bildungsurlaub">Bildungsurlaub / Prüfung</option>
+              <option value="elternzeit">Mutterschutz / Karenz / Papamonat</option>
+              <option value="betriebsrat">Personalvertretung / Betriebsrat</option>
+            </select>
+          </label>
+          <label>Von <input type="date" id="quickAbsStart" required /></label>
+          <label>Bis <input type="date" id="quickAbsEnd" required /></label>
+          <label class="form-span-2">Notiz (optional) <input type="text" id="quickAbsNote" placeholder="z. B. Kongress, Urlaub, Kind krank" /></label>
+          <label class="inline-check form-span-2">
+            <input type="checkbox" id="quickAbsSkipWeekends" checked />
+            <span>Wochenenden &amp; Feiertage aussparen</span>
+          </label>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="submit" form="quickAbsForm" class="btn btn-primary">Abwesenheit speichern</button>
+        <button type="button" class="btn btn-secondary" data-close-modal="modalQuickAbsence">Abbrechen</button>
       </div>
     </div>
   </div>

@@ -1864,6 +1864,304 @@ tr.drag-over {
   margin: 0.85rem 0;
 }
 
+/* ---------- v2.3: Schichttyp-Farben, MA×Tage-Matrix, Quick-Paint, Rollen-Soll-Matrix ---------- */
+/* Dezente, augenschonende Schichttyp-Farbcodierung (Light & Dark) */
+.type-normal {
+  background: rgba(13, 115, 125, 0.12);
+  border-color: rgba(13, 115, 125, 0.34);
+  color: #0a5860;
+}
+.type-nacht {
+  background: rgba(74, 86, 178, 0.14);
+  border-color: rgba(74, 86, 178, 0.36);
+  color: #364196;
+}
+.type-24h {
+  background: rgba(138, 72, 168, 0.14);
+  border-color: rgba(138, 72, 168, 0.36);
+  color: #6b2e87;
+}
+.type-rb {
+  background: rgba(31, 111, 165, 0.11);
+  border-color: rgba(31, 111, 165, 0.34);
+  color: #15537d;
+  border-style: dashed;
+}
+.type-urlaub {
+  background: rgba(31, 135, 86, 0.13);
+  border-color: rgba(31, 135, 86, 0.34);
+  color: #176942;
+}
+.type-za {
+  background: rgba(40, 130, 180, 0.13);
+  border-color: rgba(40, 130, 180, 0.34);
+  color: #175c82;
+}
+.type-krank {
+  background: rgba(184, 59, 54, 0.14);
+  border-color: rgba(184, 59, 54, 0.4);
+  color: #8f2622;
+}
+.type-seminar {
+  background: rgba(198, 138, 28, 0.15);
+  border-color: rgba(198, 138, 28, 0.38);
+  color: #845808;
+}
+.type-other {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: var(--text-soft);
+}
+
+[data-theme="dark"] .type-normal { background: rgba(38, 166, 178, 0.2); border-color: rgba(38, 166, 178, 0.45); color: #9ce6ed; }
+[data-theme="dark"] .type-nacht { background: rgba(114, 128, 232, 0.22); border-color: rgba(114, 128, 232, 0.45); color: #c5cdfc; }
+[data-theme="dark"] .type-24h { background: rgba(186, 118, 224, 0.22); border-color: rgba(186, 118, 224, 0.45); color: #e2b8f7; }
+[data-theme="dark"] .type-rb { background: rgba(100, 179, 232, 0.18); border-color: rgba(100, 179, 232, 0.42); color: #9cd2f7; }
+[data-theme="dark"] .type-urlaub { background: rgba(52, 199, 128, 0.2); border-color: rgba(52, 199, 128, 0.42); color: #8be8b9; }
+[data-theme="dark"] .type-za { background: rgba(70, 170, 224, 0.2); border-color: rgba(70, 170, 224, 0.42); color: #97d5f7; }
+[data-theme="dark"] .type-krank { background: rgba(229, 98, 92, 0.24); border-color: rgba(229, 98, 92, 0.48); color: #ffaaa6; }
+[data-theme="dark"] .type-seminar { background: rgba(235, 184, 72, 0.2); border-color: rgba(235, 184, 72, 0.45); color: #f7d88b; }
+
+/* Rollen-Filter-Pills */
+.role-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.7rem;
+}
+
+.role-pill {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-soft);
+  border-radius: 999px;
+  padding: 0.24rem 0.68rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.role-pill:hover {
+  border-color: var(--petrol);
+  color: var(--petrol);
+}
+
+.role-pill.active {
+  background: var(--petrol);
+  border-color: var(--petrol);
+  color: #fff;
+}
+
+/* Quick-Paint Leiste über MA×Tage-Matrix */
+.paint-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.52rem 0.78rem;
+  margin-bottom: 0.72rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+}
+
+.paint-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 0.24rem 0.55rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.12s ease;
+}
+
+.paint-btn:hover {
+  border-color: var(--petrol);
+}
+
+.paint-btn.active {
+  outline: 2px solid var(--petrol);
+  outline-offset: 1px;
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+/* Klassische MA × Tage Matrix */
+.mx-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.74rem;
+  min-width: 1120px;
+}
+
+.mx-table th, .mx-table td {
+  padding: 0.28rem 0.22rem;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.mx-table th.mx-we, .mx-table td.mx-we {
+  background: var(--weekend-row);
+}
+
+.mx-table th.mx-hol, .mx-table td.mx-hol {
+  background: var(--holiday-row);
+}
+
+.mx-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--surface);
+  text-align: left !important;
+  padding: 0.34rem 0.55rem !important;
+  min-width: 195px;
+  max-width: 215px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 2px solid var(--border-strong) !important;
+}
+
+thead .mx-sticky {
+  z-index: 4;
+  background: var(--surface-2);
+}
+
+.mx-sticky-right {
+  position: sticky;
+  right: 0;
+  z-index: 3;
+  background: var(--surface);
+  min-width: 82px;
+  border-left: 2px solid var(--border-strong) !important;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+thead .mx-sticky-right {
+  z-index: 4;
+  background: var(--surface-2);
+}
+
+.mx-group-row td {
+  background: var(--surface-3);
+  color: var(--petrol);
+  font-weight: 800;
+  font-size: 0.75rem;
+  text-align: left !important;
+  padding: 0.3rem 0.55rem !important;
+}
+
+.mx-cell {
+  min-width: 31px;
+  height: 30px;
+  cursor: pointer;
+  position: relative;
+}
+
+.mx-cell:hover {
+  background: var(--petrol-soft) !important;
+}
+
+.mx-cell.mx-dim {
+  opacity: 0.28;
+}
+
+.mx-cell.mx-match {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.mx-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 25px;
+  padding: 0.14rem 0.2rem;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  font-size: 0.67rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.mx-pill.has-hard {
+  box-shadow: 0 0 0 1.5px var(--danger);
+}
+
+.mx-pill.is-loan {
+  border-style: double;
+  border-width: 2px;
+}
+
+.mx-foot-row td {
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: var(--surface-2);
+}
+
+.mx-cov-under { background: var(--danger-bg) !important; color: var(--danger); }
+.mx-cov-over { background: var(--over-bg) !important; color: var(--over-text); }
+.mx-cov-exact { background: var(--ok-bg) !important; color: var(--ok); }
+
+/* Stellentyp-Soll-Matrix im Schicht-Formular */
+.slot-role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.55rem;
+  margin-top: 0.45rem;
+}
+
+.slot-role-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.slot-role-item label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 0.8rem;
+  color: var(--text);
+  margin: 0;
+}
+
+.slot-role-item input[type="number"] {
+  width: 78px;
+  text-align: right;
+  padding: 0.32rem 0.45rem;
+}
+
+.inline-pct {
+  width: 68px !important;
+  padding: 0.22rem 0.35rem !important;
+  font-size: 0.78rem !important;
+}
+
+.sick-item-card {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--danger);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 0.8rem 0.95rem;
+  margin-bottom: 0.75rem;
+}
+
 /* Funktionen & Anleitung */
 .guide-steps {
   display: grid;

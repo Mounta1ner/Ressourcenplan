@@ -8,11 +8,13 @@
 
 import { generateAutoScheduleProposal } from "./autoscheduler.js";
 import {
+  downloadEmployeeImportTemplate,
   exportElementAsPng,
   exportEmployeeIcs,
   exportJsonBackup,
   exportWorkbookXlsx,
-  parseBackupFile
+  parseBackupFile,
+  parseEmployeeImportFile
 } from "./exports.js";
 import {
   computeEmployeeMonthlyTarget,
@@ -21,6 +23,7 @@ import {
   getHolidaysForYear
 } from "./holidays.js";
 import {
+  buildSickRescuePlan,
   computeCrossHospitalAvailability,
   computeEmployeeMonthlyReport,
   computeLoanReport,
@@ -63,9 +66,12 @@ import {
 // UI-Sitzungszustand
 let activeTab = "plan";
 let selectedMonth = store.env === "test" ? DEFAULT_TEST_MONTH : getCurrentYearMonth();
-let planViewMode = "month"; // "calendar_weeks" | "month" | "week"
+let planViewMode = "month"; // "matrix" | "calendar_weeks" | "month" | "week"
 let planFilter = "all"; // "all" | "gaps" | "over" | "conflicts"
+let planRoleFilter = "";
+let matrixPaintBrush = "inspect"; // "inspect" | "normal" | "24h" | "nacht" | "rufbereitschaft" | "urlaub" | "za" | "seminar" | "krankenstand" | "delete"
 let lastAutoProposal = null;
+let lastSickRescue = null;
 let activeDetailShiftId = null;
 let activeRequestId = null;
 let pendingImportPayload = null;
@@ -237,6 +243,84 @@ function getSelectedSpringerIds() {
   return Array.from(document.querySelectorAll(".emp-springer-cb"))
     .filter(cb => cb.checked)
     .map(cb => cb.value);
+}
+
+function getShiftColorClass(type) {
+  if (type === "normal") return "type-normal";
+  if (type === "nacht") return "type-nacht";
+  if (type === "24h" || type === "25h") return "type-24h";
+  if (type === "rufbereitschaft") return "type-rb";
+  if (type === "urlaub") return "type-urlaub";
+  if (type === "za") return "type-za";
+  if (type === "krankenstand") return "type-krank";
+  if (type === "seminar" || type === "fortbildung" || type === "bildungsurlaub") return "type-seminar";
+  return "type-other";
+}
+
+function getKnownRoles() {
+  const set = new Set();
+  for (const e of store.state.employees || []) {
+    if (e.jobType) set.add(e.jobType);
+  }
+  for (const sl of store.state.slots || []) {
+    if (sl.jobType) set.add(sl.jobType);
+  }
+  if (set.size === 0) {
+    ["OA Anästhesie", "FA Anästhesie", "AA Anästhesie", "DGKP Anästhesie", "DGKP Aufwachraum / Intensiv"].forEach(r => set.add(r));
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
+}
+
+function renderSlotRoleMatrix(prefillMap = {}) {
+  const container = $("slotRoleMatrix");
+  if (!container) return;
+  const roles = new Set([...getKnownRoles(), ...Object.keys(prefillMap || {})]);
+  container.innerHTML = Array.from(roles)
+    .sort((a, b) => a.localeCompare(b))
+    .map(role => {
+      const val = prefillMap[role] !== undefined && prefillMap[role] !== null ? prefillMap[role] : "";
+      return `
+        <div class="slot-role-item">
+          <label>
+            <span>${escapeHtml(role)}</span>
+            <input type="number" class="slot-role-target-input" data-role="${escapeHtml(role)}" min="0" max="50" step="0.25" value="${escapeHtml(val)}" placeholder="0" />
+          </label>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderPlanRoleFilterBar(roles) {
+  const bar = $("planRoleFilterBar");
+  if (!bar) return;
+  if (!roles.length) { bar.innerHTML = ""; return; }
+  bar.innerHTML = `
+    <span class="muted" style="font-size:0.75rem;font-weight:700;margin-right:0.2rem;">Rolle:</span>
+    <button type="button" class="role-pill ${planRoleFilter === "" ? "active" : ""}" data-role-filter="">Alle (${roles.length})</button>
+    ${roles.map(r => `<button type="button" class="role-pill ${planRoleFilter === r ? "active" : ""}" data-role-filter="${escapeHtml(r)}">${escapeHtml(r)}</button>`).join("")}
+  `;
+}
+
+function renderMatrixPaintBar() {
+  const bar = $("matrixPaintBar");
+  if (!bar) return;
+  const brushes = [
+    { id: "inspect", label: "👆 Details", cls: "" },
+    { id: "normal", label: "T Tag", cls: "type-normal" },
+    { id: "24h", label: "24 24h", cls: "type-24h" },
+    { id: "nacht", label: "N Nacht", cls: "type-nacht" },
+    { id: "rufbereitschaft", label: "RB Rufb.", cls: "type-rb" },
+    { id: "urlaub", label: "U Urlaub", cls: "type-urlaub" },
+    { id: "za", label: "ZA", cls: "type-za" },
+    { id: "seminar", label: "Sem", cls: "type-seminar" },
+    { id: "krankenstand", label: "KS Krank", cls: "type-krank" },
+    { id: "delete", label: "🗑 Löschen", cls: "" }
+  ];
+  bar.innerHTML = `
+    <strong style="color:var(--petrol);margin-right:0.2rem;">Quick-Paint:</strong>
+    ${brushes.map(b => `<button type="button" class="paint-btn ${b.cls} ${matrixPaintBrush === b.id ? "active" : ""}" data-paint-brush="${b.id}">${b.label}</button>`).join("")}
+  `;
 }
 
 // ---------- Initialisierung ----------
@@ -426,6 +510,7 @@ function bindGlobalEvents() {
     const proposal = generateAutoScheduleProposal(store.state, adminHosp, targetYm, {
       replaceExistingAuto: $("autoPlanReplaceOld").checked,
       respectWishes: $("autoPlanRespectWishes").checked,
+      capAtMonthlyTarget: $("autoPlanCapTarget").checked,
       maxRebalanceIterations: Number($("autoPlanIterations").value) || 3
     });
     lastAutoProposal = proposal;
@@ -754,6 +839,218 @@ function bindGlobalEvents() {
         requiredSkill: skill || ""
       });
       switchTab("requests");
+      return;
+    }
+    const sickBtn = e.target.closest("[data-sick-shift]");
+    if (sickBtn) {
+      const sh = store.state.shifts.find(s => s.id === sickBtn.dataset.sickShift);
+      if (sh) openSickRescueModal(sh.employeeId, sh.date, sh.date);
+      return;
+    }
+    const mxCell = e.target.closest("[data-mx-cell]");
+    if (mxCell) {
+      handleMatrixCellClick(mxCell.dataset.empId, mxCell.dataset.date);
+    }
+  });
+
+  // Rollen-Filter-Pills über dem Plan
+  $("planRoleFilterBar").addEventListener("click", e => {
+    const btn = e.target.closest("[data-role-filter]");
+    if (!btn) return;
+    planRoleFilter = btn.dataset.roleFilter;
+    renderPlan();
+  });
+
+  // Quick-Paint-Leiste
+  $("matrixPaintBar").addEventListener("click", e => {
+    const btn = e.target.closest("[data-paint-brush]");
+    if (!btn) return;
+    matrixPaintBrush = btn.dataset.paintBrush;
+    renderMatrixPaintBar();
+  });
+
+  // 1-Klick Krankenstands-Assistent
+  $("btnDetailSickRescue").addEventListener("click", () => {
+    const sh = store.state.shifts.find(s => s.id === activeDetailShiftId);
+    if (!sh) return;
+    closeModal("modalShiftDetail");
+    openSickRescueModal(sh.employeeId, sh.date, sh.date);
+  });
+
+  $("sickRescueForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const empId = $("sickEmpId").value;
+    const start = $("sickStartDate").value;
+    const end = $("sickEndDate").value;
+    const note = $("sickNote").value.trim() || "Kurzfristiger Krankenstand";
+    const emp = getEmployeeById(empId);
+    if (!emp || !start || !end || end < start) {
+      showToast("Bitte gültigen Zeitraum wählen.", "warn");
+      return;
+    }
+
+    // 1. Erst Rettungsplan berechnen (bevor wir die Schichten stornieren)
+    const rescue = buildSickRescuePlan(store.state, empId, start, end);
+    lastSickRescue = rescue;
+
+    // 2. Bestehende Dienste im Zeitraum im Ist-Stand auf Ausfall setzen (Originalplan bleibt erhalten!)
+    let cancelledCount = 0;
+    for (const item of rescue.items) {
+      const sh = store.state.shifts.find(x => x.id === item.shift.id);
+      if (sh) {
+        sh.actual = {
+          modified: true,
+          cancelled: true,
+          start: sh.start,
+          end: sh.end,
+          extraMinutes: 0,
+          reason: `Krankenstand (${note})`
+        };
+        cancelledCount++;
+      }
+    }
+
+    // 3. Krankenstand-Einträge anlegen (nur an Tagen ohne bereits bestehenden Krankenstand)
+    let cur = start;
+    let addedDays = 0;
+    let guard = 0;
+    while (cur <= end && guard < 90) {
+      guard++;
+      const exists = store.state.shifts.some(s => s.employeeId === empId && s.date === cur && s.type === "krankenstand");
+      if (!exists) {
+        store.state.shifts.push({
+          id: uid("sh"),
+          date: cur,
+          employeeId: empId,
+          hospitalId: emp.stammhausId,
+          type: "krankenstand",
+          start: "00:00",
+          end: "23:59",
+          note,
+          activations: []
+        });
+        addedDays++;
+      }
+      cur = addDays(cur, 1);
+    }
+
+    store.logAudit(
+      "Soll/Ist",
+      "Krankenstand via Assistent erfasst",
+      `${emp.name} (${formatDateDE(start)}–${formatDateDE(end)}) · ${addedDays} KS-Tag(e), ${cancelledCount} Dienst(e) auf Ausfall gesetzt`
+    );
+    store.save();
+    renderAll();
+    renderSickRescueResults(rescue);
+    showToast(`Krankenstand erfasst (${cancelledCount} betroffene Dienst(e) zur Nachbesetzung bereit).`, "warn");
+  });
+
+  $("sickRescueResults").addEventListener("click", e => {
+    const assignBtn = e.target.closest("[data-rescue-assign]");
+    if (assignBtn) {
+      const { shiftId, empId } = assignBtn.dataset;
+      const origItem = lastSickRescue?.items.find(i => i.shift.id === shiftId);
+      const repEmp = getEmployeeById(empId);
+      if (!origItem || !repEmp) return;
+      store.state.shifts.push({
+        id: uid("sh"),
+        date: origItem.shift.date,
+        employeeId: empId,
+        hospitalId: origItem.shift.hospitalId,
+        type: origItem.shift.type,
+        start: origItem.shift.start,
+        end: origItem.shift.end,
+        requiredSkill: origItem.shift.requiredSkill,
+        note: `Ersatz für Krankenstand (${lastSickRescue.employee?.short || "?"})`,
+        activations: []
+      });
+      store.logAudit("Dienstplan", "Krankenstands-Ersatz eingeteilt", `${formatDateDE(origItem.shift.date)} · ${repEmp.name} übernimmt für ${lastSickRescue.employee?.short || "?"}`);
+      store.save();
+      origItem.replacedBy = repEmp.name;
+      renderAll();
+      renderSickRescueResults(lastSickRescue);
+      showToast(`${repEmp.short} als Ersatz eingeteilt!`);
+      return;
+    }
+    const reqBtn = e.target.closest("[data-rescue-request]");
+    if (reqBtn) {
+      const { targetHospital, date, role, slotName, start, end, skill } = reqBtn.dataset;
+      closeModal("modalSickRescue");
+      prefillResourceRequest({ targetHospitalId: targetHospital, date, role, slotName, start, end, requiredSkill: skill || "" });
+      switchTab("requests");
+    }
+  });
+
+  // Schnelle Mehrtages-Abwesenheit je Mitarbeiter
+  $("quickAbsForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const empId = $("quickAbsEmpId").value;
+    const emp = getEmployeeById(empId);
+    const type = $("quickAbsType").value;
+    const start = $("quickAbsStart").value;
+    const end = $("quickAbsEnd").value;
+    const note = $("quickAbsNote").value.trim();
+    const skipWe = $("quickAbsSkipWeekends").checked;
+    if (!emp || !start || !end || end < start) {
+      showToast("Bitte gültigen Zeitraum wählen.", "warn");
+      return;
+    }
+    const dates = enumerateDatesByWeekdays(start, end, skipWe ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6], skipWe);
+    let created = 0;
+    const def = SHIFT_TYPES[type];
+    for (const d of dates) {
+      const exists = store.state.shifts.some(s => s.employeeId === empId && s.date === d && s.type === type);
+      if (exists) continue;
+      store.state.shifts.push({
+        id: uid("sh"),
+        date: d,
+        employeeId: empId,
+        hospitalId: emp.stammhausId,
+        type,
+        start: def?.defaultStart || "00:00",
+        end: def?.defaultEnd || "23:59",
+        note,
+        activations: []
+      });
+      created++;
+    }
+    store.logAudit("Mitarbeiter", `Abwesenheit erfasst (${def?.label || type})`, `${emp.name} · ${formatDateDE(start)}–${formatDateDE(end)} (${created} Tag(e))`);
+    store.save();
+    closeModal("modalQuickAbsence");
+    renderAll();
+    showToast(`${created} Tag(e) ${def?.label || type} für ${emp.short} eingetragen.`);
+  });
+
+  // Mitarbeiter Suche / Filter / CSV-Vorlage & Import
+  ["empSearch", "empRoleFilter", "empAttrFilter"].forEach(id => {
+    $(id).addEventListener("input", renderEmployees);
+    $(id).addEventListener("change", renderEmployees);
+  });
+
+  $("btnDownloadEmpCsvTemplate").addEventListener("click", () => {
+    const fn = downloadEmployeeImportTemplate();
+    showToast(`Vorlage heruntergeladen: ${fn}`);
+  });
+
+  $("inputImportEmployees").addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const adminHospId = getAdminHospitalId();
+      const imported = await parseEmployeeImportFile(file, adminHospId, store.state.rules.fullTimeMonthlyHours || 173);
+      if (!imported.length) {
+        showToast("Keine gültigen Mitarbeiterzeilen in der Datei gefunden.", "warn");
+        return;
+      }
+      if (!confirm(`${imported.length} Mitarbeiter in "${getHospitalName(adminHospId)}" importieren?`)) return;
+      store.state.employees.push(...imported);
+      store.logAudit("Mitarbeiter", "Mitarbeiter-Import", `${imported.length} Mitarbeiter aus "${file.name}" nach ${getHospitalName(adminHospId)} importiert.`);
+      store.save();
+      renderAll();
+      showToast(`${imported.length} Mitarbeiter erfolgreich importiert.`);
+    } catch (err) {
+      showToast(`Import fehlgeschlagen: ${err.message}`, "danger");
     }
   });
 
@@ -1091,7 +1388,45 @@ function bindGlobalEvents() {
   $("btnResetEmpForm").addEventListener("click", resetEmployeeForm);
   $("showArchivedEmployees").addEventListener("change", renderEmployees);
 
+  $("employeeTableBody").addEventListener("change", e => {
+    const pctInput = e.target.closest("[data-inline-pct]");
+    if (pctInput) {
+      const emp = getEmployeeById(pctInput.dataset.inlinePct);
+      if (!emp) return;
+      const pct = Math.max(10, Math.min(100, Number(pctInput.value) || 100));
+      emp.percent = pct;
+      if (!emp.monthlyHoursManual) {
+        emp.monthlyHours = round2(((Number(store.state.rules.fullTimeMonthlyHours) || 173) * pct) / 100);
+      }
+      store.logAudit("Mitarbeiter", "Anstellung (%) geändert", `${emp.name}: ${pct} %`);
+      store.save();
+      renderAll();
+      return;
+    }
+    const optCb = e.target.closest("[data-inline-optout]");
+    if (optCb) {
+      const emp = getEmployeeById(optCb.dataset.inlineOptout);
+      if (!emp) return;
+      emp.optOut = optCb.checked;
+      store.logAudit("Mitarbeiter", "Opt-Out umgeschaltet", `${emp.name}: ${emp.optOut ? "Ja" : "Nein"}`);
+      store.save();
+      renderAll();
+    }
+  });
+
   $("employeeTableBody").addEventListener("click", e => {
+    const absBtn = e.target.closest("[data-quick-abs-emp]");
+    if (absBtn) {
+      const emp = getEmployeeById(absBtn.dataset.quickAbsEmp);
+      if (!emp) return;
+      $("quickAbsEmpId").value = emp.id;
+      $("quickAbsEmpName").value = `${emp.name} (${emp.short})`;
+      $("quickAbsStart").value = `${selectedMonth}-01`;
+      $("quickAbsEnd").value = `${selectedMonth}-01`;
+      $("quickAbsNote").value = "";
+      openModal("modalQuickAbsence");
+      return;
+    }
     const editBtn = e.target.closest("[data-edit-emp]");
     if (editBtn) { editEmployee(editBtn.dataset.editEmp); return; }
     const archBtn = e.target.closest("[data-archive-emp]");
@@ -1183,6 +1518,7 @@ function bindGlobalEvents() {
       weeklyFullTimeHours: Number($("ruleWeeklyFullTime").value) || 40,
       fullTimeMonthlyHours: Number($("ruleFullTimeHours").value) || 173,
       targetHoursMode: $("ruleTargetHoursMode").value || "calendar",
+      fractionalCoverageMode: $("ruleFractionalMode").value === "headcount" ? "headcount" : "time_ratio",
       overtimeThresholdHours: Number($("ruleOvertimeThreshold").value) || 10,
       nightStart: $("ruleNightStart").value || "22:00",
       nightEnd: $("ruleNightEnd").value || "06:00",
@@ -1208,7 +1544,7 @@ function bindGlobalEvents() {
     showToast("KA-AZG-Regeln & Feiertags-Sollmodus gespeichert.");
   });
 
-  // Admin: Zeitfenster (inkl. Mehrfach-Wochentage & Kopieren)
+  // Admin: Schichten & Ziel-Belegung je Stellentyp (inkl. Kommazahlen)
   $("slotForm").addEventListener("submit", e => {
     e.preventDefault();
     const editId = $("slotId").value;
@@ -1218,31 +1554,54 @@ function bindGlobalEvents() {
       return;
     }
 
-    const base = {
+    const roleEntries = [];
+    document.querySelectorAll(".slot-role-target-input").forEach(inp => {
+      const val = Number(String(inp.value || "").replace(",", "."));
+      if (Number.isFinite(val) && val > 0) {
+        roleEntries.push({ jobType: inp.dataset.role, target: round2(val) });
+      }
+    });
+    const extraRole = $("slotExtraRole").value.trim();
+    const extraTarget = Number(String($("slotExtraTarget").value || "").replace(",", "."));
+    if (extraRole && Number.isFinite(extraTarget) && extraTarget > 0) {
+      roleEntries.push({ jobType: extraRole, target: round2(extraTarget) });
+    }
+    if (!roleEntries.length) {
+      showToast("Bitte bei mindestens einem Stellentyp ein Soll > 0 eingeben.", "warn");
+      return;
+    }
+
+    const baseMeta = {
       hospitalId: $("slotHospital").value,
       name: $("slotName").value.trim(),
       start: $("slotStart").value,
       end: $("slotEnd").value,
-      jobType: $("slotJobType").value.trim(),
       requiredSkill: $("slotSkill").value.trim(),
-      target: Math.max(1, Number($("slotTarget").value) || 1),
       isStandby: $("slotIsStandby").checked,
       skipOnHolidays: $("slotSkipHolidays").checked
     };
 
     if (editId) {
-      const updated = { ...base, id: editId, weekday: weekdays[0] };
+      // Ersten Eintrag aktualisieren, ggf. weitere Rollen/Tage neu anlegen
+      const firstRole = roleEntries[0];
+      const updated = { ...baseMeta, id: editId, weekday: weekdays[0], jobType: firstRole.jobType, target: firstRole.target };
       store.state.slots = store.state.slots.map(sl => (sl.id === editId ? updated : sl));
-      // Falls beim Bearbeiten weitere Tage angehakt wurden -> Kopien für weitere Tage erstellen
-      for (const wd of weekdays.slice(1)) {
-        store.state.slots.push({ ...base, id: uid("sl"), weekday: wd });
-      }
-      store.logAudit("Admin", "Zeitfenster bearbeitet", `${getHospitalName(updated.hospitalId)} · ${updated.name} (${weekdays.map(w => WEEKDAYS_SHORT[w]).join(",")})`);
-    } else {
       for (const wd of weekdays) {
-        store.state.slots.push({ ...base, id: uid("sl"), weekday: wd });
+        for (const re of roleEntries) {
+          if (wd === weekdays[0] && re.jobType === firstRole.jobType) continue;
+          store.state.slots.push({ ...baseMeta, id: uid("sl"), weekday: wd, jobType: re.jobType, target: re.target });
+        }
       }
-      store.logAudit("Admin", "Zeitfenster angelegt", `${getHospitalName(base.hospitalId)} · ${base.name} (${weekdays.map(w => WEEKDAYS_SHORT[w]).join(",")}, Ziel ${base.target})`);
+      store.logAudit("Admin", "Schicht / Ziel-Belegung aktualisiert", `${getHospitalName(baseMeta.hospitalId)} · ${baseMeta.name} (${roleEntries.map(r => `${r.jobType}:${r.target}`).join(", ")})`);
+    } else {
+      let created = 0;
+      for (const wd of weekdays) {
+        for (const re of roleEntries) {
+          store.state.slots.push({ ...baseMeta, id: uid("sl"), weekday: wd, jobType: re.jobType, target: re.target });
+          created++;
+        }
+      }
+      store.logAudit("Admin", "Schicht mit Stellentyp-Matrix angelegt", `${getHospitalName(baseMeta.hospitalId)} · ${baseMeta.name} (${created} Zeitfenster: ${roleEntries.map(r => `${r.jobType}:${r.target}`).join(", ")})`);
     }
 
     store.save();
@@ -1251,7 +1610,7 @@ function bindGlobalEvents() {
     renderPlan();
     renderRequestsTab();
     updateShiftLivePreview();
-    showToast("Zeitfenster gespeichert.");
+    showToast("Schicht & Ziel-Belegungen gespeichert.");
   });
 
   $("btnResetSlotForm").addEventListener("click", resetSlotForm);
@@ -1267,13 +1626,13 @@ function bindGlobalEvents() {
       $("slotName").value = sl.name;
       $("slotStart").value = sl.start;
       $("slotEnd").value = sl.end;
-      $("slotJobType").value = sl.jobType;
       $("slotSkill").value = sl.requiredSkill || "";
-      $("slotTarget").value = sl.target;
       $("slotIsStandby").checked = Boolean(sl.isStandby);
       $("slotSkipHolidays").checked = Boolean(sl.skipOnHolidays);
       setCheckedWeekdays(".slot-wd-cb", [sl.weekday]);
+      renderSlotRoleMatrix({ [sl.jobType]: sl.target });
       $("slotSubmitBtn").textContent = "Änderung speichern";
+      $("slotForm").scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     const copyBtn = e.target.closest("[data-copy-slot]");
@@ -1285,15 +1644,14 @@ function bindGlobalEvents() {
       $("slotName").value = sl.name;
       $("slotStart").value = sl.start;
       $("slotEnd").value = sl.end;
-      $("slotJobType").value = sl.jobType;
       $("slotSkill").value = sl.requiredSkill || "";
-      $("slotTarget").value = sl.target;
       $("slotIsStandby").checked = Boolean(sl.isStandby);
       $("slotSkipHolidays").checked = Boolean(sl.skipOnHolidays);
       setCheckedWeekdays(".slot-wd-cb", [1, 2, 3, 4, 5].filter(w => w !== sl.weekday));
+      renderSlotRoleMatrix({ [sl.jobType]: sl.target });
       $("slotSubmitBtn").textContent = "Kopien anlegen";
       $("slotForm").scrollIntoView({ behavior: "smooth", block: "center" });
-      showToast("Vorlage geladen – gewünschte Wochentage wählen und speichern.", "ok");
+      showToast("Vorlage geladen – gewünschte Wochentage/Rollen wählen und speichern.", "ok");
       return;
     }
     const delBtn = e.target.closest("[data-del-slot]");
@@ -1496,11 +1854,11 @@ function resetSlotForm() {
   $("slotId").value = "";
   $("slotStart").value = "07:30";
   $("slotEnd").value = "16:00";
-  $("slotTarget").value = 1;
   $("slotIsStandby").checked = false;
   $("slotSkipHolidays").checked = false;
-  setCheckedWeekdays(".slot-wd-cb", [1]);
-  $("slotSubmitBtn").textContent = "Zeitfenster speichern";
+  setCheckedWeekdays(".slot-wd-cb", [1, 2, 3, 4, 5]);
+  renderSlotRoleMatrix({});
+  $("slotSubmitBtn").textContent = "Schicht / Ziel-Belegung speichern";
 }
 
 function resetHospitalForm() {
@@ -1711,6 +2069,16 @@ function renderSelects() {
   if ($("empSpringerHospitals") && !$("empId").value) {
     renderSpringerCheckboxes(getSelectedSpringerIds());
   }
+  if ($("slotRoleMatrix") && !$("slotId").value) {
+    renderSlotRoleMatrix({});
+  }
+  const empRoleFilter = $("empRoleFilter");
+  if (empRoleFilter) {
+    const prev = empRoleFilter.value;
+    const roles = getKnownRoles();
+    empRoleFilter.innerHTML = `<option value="">Alle Rollen</option>${roles.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("")}`;
+    if (roles.includes(prev)) empRoleFilter.value = prev;
+  }
 }
 
 function populateWeekSelect() {
@@ -1808,6 +2176,7 @@ function renderPlan() {
   const viewMode = planViewMode;
   const isWeekView = viewMode === "week";
   const isCalWeekView = viewMode === "calendar_weeks";
+  const isMatrixView = viewMode === "matrix";
   let dates = getMonthDates(ym);
   if (isWeekView) {
     const weeks = getMonthWeeks(ym, store.state.rules.weekStartDay ?? 1);
@@ -1820,8 +2189,13 @@ function renderPlan() {
   if ($("planMonthDisplay")) $("planMonthDisplay").textContent = getMonthLabelDE(ym);
   const planTableEl = $("planTable");
   planTableEl.classList.toggle("cal-grid-table", isCalWeekView);
+  planTableEl.classList.toggle("mx-table", isMatrixView && !isForeign);
 
-  $("planTitle").textContent = `${isWeekView ? "Einzelwoche" : isCalWeekView ? "Kalenderwochenplan" : "Monatsplan"} ${getMonthLabelDE(ym)} – ${hospName}${envBadge}`;
+  renderPlanRoleFilterBar(getKnownRoles());
+  $("matrixPaintBar").hidden = !(isMatrixView && !isForeign);
+  if (isMatrixView && !isForeign) renderMatrixPaintBar();
+
+  $("planTitle").textContent = `${isMatrixView ? "Dienstplan-Matrix" : isWeekView ? "Einzelwoche" : isCalWeekView ? "Kalenderwochenplan" : "Monatsplan"} ${getMonthLabelDE(ym)} – ${hospName}${envBadge}`;
   $("planSubtitle").textContent = isForeign
     ? `Anonymisierte Verbund-Ansicht für fremdes Spital – nur Ressourcen-Salden je Rolle (+ / ±0 / −), keine Personendaten`
     : `Physisch verfügbares Personal inkl. Verleihungen · Klick auf KPI-Karten filtert Gaps / Überschuss / Konflikte`;
@@ -2094,7 +2468,7 @@ function renderPlan() {
     const isLoan = !isAbsence && emp && emp.stammhausId !== hospId;
     const actCount = Array.isArray(s.activations) ? s.activations.length : 0;
 
-    const classes = ["shift-chip"];
+    const classes = ["shift-chip", getShiftColorClass(s.type)];
     if (isAbsence) classes.push("is-absence");
     if (isStandby) classes.push("is-standby");
     if (isLoan) classes.push("is-loan");
@@ -2130,12 +2504,98 @@ function renderPlan() {
           ${isStandby && actCount > 0 && !compact ? `<span class="shift-chip-tag">${actCount}× Eins.</span>` : ""}
         </button>
         <span class="nowrap" data-export-hide>
+          ${!isAbsence && !compact ? `<button type="button" class="shift-chip-act" data-sick-shift="${escapeHtml(s.id)}" title="Ausfall / Krankenstands-Assistent">🤒</button>` : ""}
           <button type="button" class="shift-chip-act" data-move-shift="${escapeHtml(s.id)}" title="Verschieben / Tauschen">⇄</button>
           <button type="button" class="shift-chip-act del" data-delete-shift="${escapeHtml(s.id)}" title="Dienst löschen">×</button>
         </span>
       </span>
     `;
   };
+
+  // --- ANSICHT 0: KLASSISCHE MATRIX (Mitarbeiter × Tage, gruppiert nach Rolle) ---
+  if (isMatrixView) {
+    const filteredEmps = ownEmps
+      .filter(e => !planRoleFilter || e.jobType === planRoleFilter)
+      .sort((a, b) => a.jobType.localeCompare(b.jobType) || a.name.localeCompare(b.name));
+
+    const dayHeaders = dates
+      .map(d => {
+        const wd = parseLocalDate(d).getDay();
+        const isWe = wd === 0 || wd === 6;
+        const isHol = getHolidayInfo(d, store.state.customHolidays || []).isHoliday;
+        return `<th class="${isHol ? "mx-hol" : isWe ? "mx-we" : ""}" title="${escapeHtml(formatDateDE(d))}">${Number(d.slice(8, 10))}<br><span style="font-weight:500;font-size:0.62rem;">${WEEKDAYS_SHORT[wd]}</span></th>`;
+      })
+      .join("");
+
+    $("planTableHead").innerHTML = `<tr><th class="mx-sticky">Mitarbeiter (nach Rolle)</th>${dayHeaders}<th class="mx-sticky-right">Ist / Soll</th></tr>`;
+
+    const groups = new Map();
+    for (const emp of filteredEmps) {
+      if (!groups.has(emp.jobType)) groups.set(emp.jobType, []);
+      groups.get(emp.jobType).push(emp);
+    }
+
+    const bodyRows = [];
+    for (const [role, emps] of groups.entries()) {
+      bodyRows.push(`<tr class="mx-group-row"><td colspan="${dates.length + 2}">${escapeHtml(role)} (${emps.length})</td></tr>`);
+      for (const emp of emps) {
+        const rep = computeEmployeeMonthlyReport(store.state, emp.id, ym);
+        const cells = dates
+          .map(d => {
+            const wd = parseLocalDate(d).getDay();
+            const isWe = wd === 0 || wd === 6;
+            const isHol = getHolidayInfo(d, store.state.customHolidays || []).isHoliday;
+            const sh = store.state.shifts.find(s => s.employeeId === emp.id && s.date === d && !s.actual?.cancelled);
+            const matches = dateMatchesFilter(d);
+            const tdCls = ["mx-cell"];
+            if (isHol) tdCls.push("mx-hol");
+            else if (isWe) tdCls.push("mx-we");
+            if (planFilter !== "all") tdCls.push(matches ? "mx-match" : "mx-dim");
+
+            let inner = "";
+            if (sh) {
+              const ev = conflictMap.get(sh.id) || { hardErrors: [] };
+              const isLoan = !ABSENCE_TYPES.includes(sh.type) && sh.hospitalId !== emp.stammhausId;
+              const code =
+                sh.type === "normal" ? "T" :
+                sh.type === "nacht" ? "N" :
+                sh.type === "24h" ? "24" :
+                sh.type === "25h" ? "25" :
+                SHIFT_TYPES[sh.type]?.short || sh.type.slice(0, 2);
+              inner = `<span class="mx-pill ${getShiftColorClass(sh.type)} ${ev.hardErrors.length ? "has-hard" : ""} ${isLoan ? "is-loan" : ""}" title="${escapeHtml(`${emp.name} · ${formatDateDE(d)} · ${SHIFT_TYPES[sh.type]?.label || sh.type}`)}">${escapeHtml(code)}</span>`;
+            }
+            return `<td class="${tdCls.join(" ")}" data-mx-cell="1" data-emp-id="${escapeHtml(emp.id)}" data-date="${escapeHtml(d)}">${inner}</td>`;
+          })
+          .join("");
+        const pct = rep.effectiveTargetHours > 0 ? Math.round((rep.weightedHours / rep.effectiveTargetHours) * 100) : 0;
+        bodyRows.push(`
+          <tr>
+            <td class="mx-sticky" title="${escapeHtml(emp.name)} (${emp.percent}%)"><strong>${escapeHtml(emp.short)}</strong> ${escapeHtml(emp.name)}</td>
+            ${cells}
+            <td class="mx-sticky-right"><strong>${formatHours(rep.weightedHours, false)}</strong>/${formatHours(rep.effectiveTargetHours, false)}<br><span class="muted">${pct}%</span></td>
+          </tr>
+        `);
+      }
+      // Soll-/Ist-Ampel-Fußzeile pro Rolle
+      const covCells = dates
+        .map(d => {
+          const covs = (dayStatusMap.get(d)?.covs || []).filter(c => c.slot.jobType === role);
+          if (!covs.length) return `<td>–</td>`;
+          const actualSum = round2(covs.reduce((s, c) => s + c.actual, 0));
+          const targetSum = round2(covs.reduce((s, c) => s + c.target, 0));
+          const diff = round2(actualSum - targetSum);
+          const cls = diff < -0.001 ? "mx-cov-under" : diff > 0.001 ? "mx-cov-over" : "mx-cov-exact";
+          return `<td class="${cls}" title="${escapeHtml(role)} ${formatDateDE(d)}: ${actualSum}/${targetSum}">${actualSum}/${targetSum}</td>`;
+        })
+        .join("");
+      bodyRows.push(`<tr class="mx-foot-row"><td class="mx-sticky">Soll/Ist ${escapeHtml(role)}</td>${covCells}<td class="mx-sticky-right">Ampel</td></tr>`);
+    }
+
+    $("planTableBody").innerHTML = bodyRows.length
+      ? bodyRows.join("")
+      : `<tr><td colspan="${dates.length + 2}" class="muted">Keine Mitarbeiter im gewählten Rollen-Filter.</td></tr>`;
+    return;
+  }
 
   // --- ANSICHT B: KALENDERWOCHEN (1 Woche pro Zeile, Mo–So) ---
   if (isCalWeekView) {
@@ -2213,13 +2673,18 @@ function renderPlan() {
           const isWeekend = wd === 0 || wd === 6;
           const holiday = getHolidayInfo(dateStr, store.state.customHolidays);
 
-          const dayShifts = store.state.shifts.filter(s => s.date === dateStr && s.hospitalId === hospId);
+          const dayShifts = store.state.shifts.filter(s => {
+            if (s.date !== dateStr || s.hospitalId !== hospId) return false;
+            if (!planRoleFilter) return true;
+            return getEmployeeById(s.employeeId)?.jobType === planRoleFilter;
+          });
           const wishes = (store.state.wishes || []).filter(w => {
             const emp = getEmployeeById(w.employeeId);
-            return w.date === dateStr && emp && emp.stammhausId === hospId;
+            return w.date === dateStr && emp && emp.stammhausId === hospId && (!planRoleFilter || emp.jobType === planRoleFilter);
           });
           const covs = dayStatusMap.get(dateStr)?.covs || [];
           const shownCovs = covs.filter(c => {
+            if (planRoleFilter && c.slot.jobType !== planRoleFilter) return false;
             if (planFilter === "gaps") return c.status === "under";
             if (planFilter === "over") return c.status === "over";
             return true;
@@ -2452,7 +2917,24 @@ function openFulfillRequestModal(reqId) {
 function renderEmployees() {
   const adminHospId = getAdminHospitalId();
   const showArchived = $("showArchivedEmployees").checked;
-  const ownList = store.state.employees.filter(e => e.stammhausId === adminHospId && (showArchived || !e.archived));
+  const search = ($("empSearch")?.value || "").trim().toLowerCase();
+  const roleFilter = $("empRoleFilter")?.value || "";
+  const attrFilter = $("empAttrFilter")?.value || "";
+
+  const ownList = store.state.employees.filter(e => {
+    if (e.stammhausId !== adminHospId) return false;
+    if (!showArchived && e.archived) return false;
+    if (roleFilter && e.jobType !== roleFilter) return false;
+    if (attrFilter === "fulltime" && Number(e.percent) < 100) return false;
+    if (attrFilter === "parttime" && Number(e.percent) >= 100) return false;
+    if (attrFilter === "springer" && !(e.springerHospitalIds || []).length) return false;
+    if (attrFilter === "optout" && !e.optOut) return false;
+    if (search) {
+      const hay = `${e.name} ${e.short} ${e.jobType} ${(e.skills || []).join(" ")}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
   const foreignCount = store.state.employees.filter(e => e.stammhausId !== adminHospId && !e.archived).length;
 
   $("empAdminScopeLabel").textContent = getHospitalName(adminHospId);
@@ -2468,7 +2950,7 @@ function renderEmployees() {
 
   const tbody = $("employeeTableBody");
   if (!ownList.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="muted">Keine eigenen Mitarbeiter in ${escapeHtml(getHospitalName(adminHospId))} angelegt.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">Keine passenden Mitarbeiter in ${escapeHtml(getHospitalName(adminHospId))}.</td></tr>`;
     return;
   }
 
@@ -2489,18 +2971,22 @@ function renderEmployees() {
           <td>${escapeHtml(e.jobType)}</td>
           <td>${skillsHtml}</td>
           <td>
-            ${e.percent} % · <strong>${formatHours(targetInfo.effectiveTarget)}</strong>
+            <input type="number" class="inline-pct" min="10" max="100" step="5" value="${escapeHtml(e.percent)}" data-inline-pct="${escapeHtml(e.id)}" title="Anstellung (%) direkt ändern" /> % · <strong>${formatHours(targetInfo.effectiveTarget)}</strong>
             ${targetInfo.holidayReductionHours > 0 ? `<br><span class="muted" style="font-size:0.72rem;">Basis ${formatHours(targetInfo.baseHours)} − ${formatHours(targetInfo.holidayReductionHours)} FT</span>` : ""}
           </td>
           <td>
-            ${e.optOut ? `<span class="pill pill-info">Opt-Out</span>` : `<span class="pill pill-muted">Std. ${store.state.rules.avgMaxWeekHours}h</span>`}
+            <label class="inline-check" style="padding:0;font-size:0.76rem;">
+              <input type="checkbox" ${e.optOut ? "checked" : ""} data-inline-optout="${escapeHtml(e.id)}" />
+              <span>Opt-Out</span>
+            </label>
             <span class="pill pill-muted">ZA: ${formatSignedHours(e.initialZaHours || 0)}</span>
           </td>
           <td class="nowrap">
-            <button type="button" class="btn btn-sm btn-secondary" data-edit-emp="${escapeHtml(e.id)}">Bearbeiten</button>
+            <button type="button" class="btn btn-sm btn-soft" data-quick-abs-emp="${escapeHtml(e.id)}" title="Urlaub / Seminar / ZA / Krank erfassen">+ Abw.</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-edit-emp="${escapeHtml(e.id)}">Bearb.</button>
             <button type="button" class="btn btn-sm btn-soft" data-ics-emp="${escapeHtml(e.id)}">.ics</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-archive-emp="${escapeHtml(e.id)}">${e.archived ? "Reaktivieren" : "Archiv"}</button>
-            <button type="button" class="btn btn-sm btn-danger" data-del-emp="${escapeHtml(e.id)}">Löschen</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-archive-emp="${escapeHtml(e.id)}">${e.archived ? "Reakt." : "Archiv"}</button>
+            <button type="button" class="btn btn-sm btn-danger" data-del-emp="${escapeHtml(e.id)}">×</button>
           </td>
         </tr>
       `;
@@ -2552,6 +3038,7 @@ function renderRulesForm() {
   $("ruleWeeklyFullTime").value = r.weeklyFullTimeHours ?? 40;
   $("ruleFullTimeHours").value = r.fullTimeMonthlyHours ?? 173;
   $("ruleTargetHoursMode").value = r.targetHoursMode || "calendar";
+  if ($("ruleFractionalMode")) $("ruleFractionalMode").value = r.fractionalCoverageMode || "time_ratio";
   $("ruleOvertimeThreshold").value = r.overtimeThresholdHours ?? 10;
 
   $("ruleNightStart").value = r.nightStart || "22:00";
@@ -3271,4 +3758,138 @@ function executeSwap() {
   closeModal("modalSwap");
   renderAll();
   showToast("Schichttausch erfolgreich durchgeführt.");
+}
+
+// ---------- v2.3: Quick-Paint Matrix Klick ----------
+function handleMatrixCellClick(empId, dateStr) {
+  const emp = getEmployeeById(empId);
+  if (!emp || !dateStr) return;
+  const existing = store.state.shifts.find(s => s.employeeId === empId && s.date === dateStr && !s.actual?.cancelled);
+
+  if (matrixPaintBrush === "inspect") {
+    if (existing) {
+      openShiftDetailModal(existing.id);
+    } else {
+      $("shiftEmployee").value = empId;
+      $("shiftDate").value = dateStr;
+      $("shiftDateEnd").value = "";
+      $("shiftHospital").value = emp.stammhausId;
+      $("shiftEntryAccordion").open = true;
+      $("shiftEntryAccordion").scrollIntoView({ behavior: "smooth", block: "center" });
+      updateShiftLivePreview();
+    }
+    return;
+  }
+
+  if (matrixPaintBrush === "delete") {
+    if (!existing) return;
+    deleteShiftById(existing.id);
+    return;
+  }
+
+  // Pinsel aktiv: passenden Schichttyp sofort mit KA-AZG-Prüfung eintragen!
+  const type = matrixPaintBrush;
+  const def = SHIFT_TYPES[type] || SHIFT_TYPES.normal;
+  const cand = {
+    id: uid("sh"),
+    date: dateStr,
+    employeeId: empId,
+    hospitalId: emp.stammhausId,
+    type,
+    start: def.defaultStart || "07:30",
+    end: def.defaultEnd || "16:00",
+    note: "Quick-Paint",
+    activations: []
+  };
+
+  if (existing) {
+    if (existing.type === type) {
+      deleteShiftById(existing.id);
+      return;
+    }
+    const ev = evaluateShiftPlacement(store.state, cand, { ignoreShiftIds: [existing.id] });
+    if (ev.hardErrors.length > 0 && !ABSENCE_TYPES.includes(type)) {
+      showToast(`Blockiert: ${ev.hardErrors[0].message}`, "danger");
+      return;
+    }
+    store.state.shifts = store.state.shifts.filter(s => s.id !== existing.id);
+  } else {
+    const ev = evaluateShiftPlacement(store.state, cand);
+    if (ev.hardErrors.length > 0 && !ABSENCE_TYPES.includes(type)) {
+      showToast(`Blockiert: ${ev.hardErrors[0].message}`, "danger");
+      return;
+    }
+  }
+
+  store.state.shifts.push(cand);
+  store.logAudit("Dienstplan", "Quick-Paint eingetragen", `${emp.short} · ${formatDateDE(dateStr)} · ${def.label}`);
+  store.save();
+  renderAll();
+  showToast(`${emp.short} am ${formatDateDE(dateStr)}: ${def.label} eingetragen.`);
+}
+
+// ---------- v2.3: 1-Klick Krankenstands-Assistent ----------
+function openSickRescueModal(empId, startDate, endDate = null) {
+  const emp = getEmployeeById(empId);
+  if (!emp) return;
+  $("sickEmpId").value = emp.id;
+  $("sickEmpName").value = `${emp.name} (${emp.short}, ${emp.jobType})`;
+  $("sickStartDate").value = startDate;
+  $("sickEndDate").value = endDate || startDate;
+  $("sickNote").value = "";
+  const preview = buildSickRescuePlan(store.state, empId, startDate, endDate || startDate);
+  lastSickRescue = preview;
+  renderSickRescueResults(preview, true);
+  openModal("modalSickRescue");
+}
+
+function renderSickRescueResults(rescue, isPreview = false) {
+  const box = $("sickRescueResults");
+  if (!box) return;
+  if (!rescue || !rescue.items.length) {
+    box.innerHTML = `<div class="alert alert-ok">Keine aktiven Arbeitsdienste im gewählten Zeitraum betroffen.</div>`;
+    return;
+  }
+
+  box.innerHTML = `
+    <h3>${isPreview ? "Vorschau betroffener Dienste" : "Betroffene Dienste & sofortige Ersatz-Optionen"} (${rescue.items.length})</h3>
+    ${rescue.items
+      .map(item => {
+        const s = item.shift;
+        const candsHtml = item.replacedBy
+          ? `<div class="alert alert-ok">✓ Bereits nachbesetzt durch <strong>${escapeHtml(item.replacedBy)}</strong></div>`
+          : item.internalCandidates.length
+          ? `<div class="flex-row" style="margin-top:0.35rem;">
+              ${item.internalCandidates
+                .map(c => `<button type="button" class="btn btn-sm btn-primary" ${isPreview ? "disabled" : ""} data-rescue-assign="1" data-shift-id="${escapeHtml(s.id)}" data-emp-id="${escapeHtml(c.employee.id)}">✓ ${escapeHtml(c.employee.short)} (${escapeHtml(c.employee.name.split(" ").slice(-1)[0])}, ${c.utilizationPct}%)</button>`)
+                .join("")}
+            </div>`
+          : `<div class="alert alert-warn" style="margin-top:0.35rem;">Kein interner Mitarbeiter ohne KA-AZG-Verstoß verfügbar.</div>`;
+
+        const partnersHtml = item.partnerOptions.length
+          ? `<div class="flex-row" style="margin-top:0.4rem;">
+              <span class="muted" style="font-size:0.76rem;">Partner-Verbund (anonym):</span>
+              ${item.partnerOptions
+                .map(p => {
+                  const diffStr = p.diff > 0 ? `+${p.diff}` : p.diff < 0 ? `${p.diff}` : "±0";
+                  return `<button type="button" class="btn btn-sm btn-soft" data-rescue-request="1"
+                    data-target-hospital="${escapeHtml(p.hospitalId)}" data-date="${escapeHtml(s.date)}"
+                    data-role="${escapeHtml(p.role)}" data-slot-name="${escapeHtml(SHIFT_TYPES[s.type]?.label || s.type)}"
+                    data-start="${escapeHtml(s.start)}" data-end="${escapeHtml(s.end)}"
+                    data-skill="${escapeHtml(s.requiredSkill || "")}">📨 ${escapeHtml(p.hospitalName)} (${diffStr}, Pool: ${p.freePoolCount})</button>`;
+                })
+                .join("")}
+            </div>`
+          : "";
+
+        return `
+          <div class="sick-item-card">
+            <strong>${escapeHtml(formatDateDE(s.date))} · ${escapeHtml(SHIFT_TYPES[s.type]?.label || s.type)} (${escapeHtml(s.start)}–${escapeHtml(s.end)})</strong>
+            ${candsHtml}
+            ${partnersHtml}
+          </div>
+        `;
+      })
+      .join("")}
+  `;
 }

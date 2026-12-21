@@ -83,8 +83,28 @@ export function shiftMatchesSlot(shift, slot, employee, dateStr) {
   return shiftIvs.some(iv => intervalsOverlap(iv, slotIv));
 }
 
+function shiftOverlapRatioForSlot(shift, slot, dateStr) {
+  const slotIv = getSlotInterval(dateStr, slot);
+  const slotDur = Math.max(1, slotIv.endMs - slotIv.startMs);
+  const ivInfo = getShiftIntervals(shift);
+  if (ivInfo.isCancelled) return 0;
+  const slotIsStandby = Boolean(slot.isStandby || slot.shiftType === "rufbereitschaft");
+  const shiftIvs = slotIsStandby ? ivInfo.standbyIntervals : ivInfo.workIntervals;
+  let overlapMs = 0;
+  for (const iv of shiftIvs) {
+    const start = Math.max(iv.startMs, slotIv.startMs);
+    const end = Math.min(iv.endMs, slotIv.endMs);
+    if (end > start) overlapMs += end - start;
+  }
+  if (overlapMs <= 0) return 0;
+  const raw = Math.min(1, overlapMs / slotDur);
+  // Auf 0,25 runden (eine volle Schicht zählt immer 1,0, halbe Schicht 0,5)
+  return Math.min(1, Math.round(raw * 4) / 4);
+}
+
 /**
  * Berechnet für ein Spital und Datum die exakte Ziel-Belegung pro Zeitfenster.
+ * Unterstützt optionale Kommazahlen im Soll (z. B. 0,5 oder 1,5).
  * Rückgabe: Array von { slot, actual, target, diff, status: "under"|"exact"|"over", matchedShiftIds }
  */
 export function computeSlotCoverage(state, hospitalId, dateStr, extraCandidate = null, ignoreShiftIds = []) {
@@ -96,6 +116,7 @@ export function computeSlotCoverage(state, hospitalId, dateStr, extraCandidate =
     return true;
   });
   const ignoreSet = new Set(ignoreShiftIds);
+  const useTimeRatio = (state.rules?.fractionalCoverageMode || "time_ratio") !== "headcount";
 
   // Auch Vortagesschichten berücksichtigen (z. B. 24h-/Nachtdienste, die in diesen Tag ragen)
   const prevDate = addDays(dateStr, -1);
@@ -108,18 +129,20 @@ export function computeSlotCoverage(state, hospitalId, dateStr, extraCandidate =
 
   return daySlots.map(slot => {
     const matchedShiftIds = [];
+    let actualSum = 0;
     for (const shift of relevantShifts) {
       const emp = getEmployeeById(state, shift.employeeId);
       if (shiftMatchesSlot(shift, slot, emp, dateStr)) {
         matchedShiftIds.push(shift.id || "__candidate__");
+        actualSum += useTimeRatio ? shiftOverlapRatioForSlot(shift, slot, dateStr) : 1;
       }
     }
-    const target = Math.max(0, Number(slot.target) || 0);
-    const actual = matchedShiftIds.length;
-    const diff = actual - target;
+    const target = round2(Math.max(0, Number(slot.target) || 0));
+    const actual = round2(actualSum);
+    const diff = round2(actual - target);
     let status = "exact";
-    if (diff < 0) status = "under";
-    else if (diff > 0) status = "over";
+    if (diff < -0.001) status = "under";
+    else if (diff > 0.001) status = "over";
     return { slot, actual, target, diff, status, matchedShiftIds };
   });
 }
@@ -1048,4 +1071,83 @@ export function computeCrossHospitalAvailability(state, ym, viewerHospitalId, fi
   });
 
   return { ym, viewerHospitalId, roles, hospitals };
+}
+
+/**
+ * 1-Klick-Krankenstands- & Ausfall-Assistent:
+ * Findet alle aktiven Dienste eines Mitarbeiters im Zeitraum [startDate, endDate]
+ * und ermittelt pro Dienst sofort die Top-Einspringer im eigenen Haus sowie
+ * anonyme Partner-Spitäler mit Überschuss (+) oder freien Springern.
+ */
+export function buildSickRescuePlan(state, employeeId, startDate, endDate = null) {
+  const emp = getEmployeeById(state, employeeId);
+  if (!emp) return { employee: null, items: [] };
+  const finalEnd = endDate && endDate >= startDate ? endDate : startDate;
+  const affectedShifts = (state.shifts || [])
+    .filter(s =>
+      s.employeeId === employeeId &&
+      s.date >= startDate &&
+      s.date <= finalEnd &&
+      !ABSENCE_TYPES.includes(s.type) &&
+      !s.actual?.cancelled
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const ymCache = new Map();
+  const getAvail = (ym, viewerHospId) => {
+    const key = `${ym}|${viewerHospId}`;
+    if (!ymCache.has(key)) {
+      ymCache.set(key, computeCrossHospitalAvailability(state, ym, viewerHospId));
+    }
+    return ymCache.get(key);
+  };
+
+  const items = affectedShifts.map(shift => {
+    const internalCandidates = findReplacements(state, {
+      date: shift.date,
+      hospitalId: shift.hospitalId,
+      type: shift.type,
+      start: shift.start,
+      end: shift.end,
+      jobType: emp.jobType,
+      requiredSkill: shift.requiredSkill || "",
+      excludeEmployeeId: emp.id,
+      ignoreShiftIds: [shift.id]
+    })
+      .filter(r => r.employee.stammhausId === emp.stammhausId && r.eligible)
+      .slice(0, 5);
+
+    const ym = shift.date.slice(0, 7);
+    const avail = getAvail(ym, emp.stammhausId);
+    const partnerOptions = [];
+    for (const h of avail.hospitals) {
+      if (h.isOwnHospital) continue;
+      const day = h.days.find(d => d.date === shift.date);
+      const roleSlots = (day?.slots || []).filter(
+        sl => String(sl.role || "").toLowerCase() === String(emp.jobType || "").toLowerCase()
+      );
+      const bestSlot = roleSlots.sort((a, b) => b.diff - a.diff || b.freePoolCount - a.freePoolCount)[0];
+      const freePoolCount = bestSlot ? bestSlot.freePoolCount : 0;
+      const diff = bestSlot ? bestSlot.diff : 0;
+      if (diff > 0 || freePoolCount > 0) {
+        partnerOptions.push({
+          hospitalId: h.hospitalId,
+          hospitalName: h.hospitalName,
+          role: emp.jobType,
+          diff,
+          freePoolCount,
+          status: bestSlot?.status || "exact"
+        });
+      }
+    }
+    partnerOptions.sort((a, b) => b.diff - a.diff || b.freePoolCount - a.freePoolCount);
+
+    return {
+      shift,
+      internalCandidates,
+      partnerOptions
+    };
+  });
+
+  return { employee: emp, startDate, endDate: finalEnd, items };
 }

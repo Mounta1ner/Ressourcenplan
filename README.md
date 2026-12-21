@@ -1,10 +1,18 @@
-# Ressourcenplan – Spital-Schichtplaner Vorarlberg (v2.2)
+# Ressourcenplan – Spital-Schichtplaner Vorarlberg (v2.3)
 
 Statische Web-App (**100 % Client-Side für GitHub Pages** – kein Backend, kein Datenbank-Server, kein Build-Step) zur KA-AZG-konformen Schicht-, Personal- und Verbundplanung für Spitäler in Vorarlberg (LKH Bregenz, LKH Hohenems, KH Dornbirn).
 
 ---
 
-## Überblick & neue Highlights in v2.2
+## Überblick & neue Highlights in v2.3
+- **Schicht-Erstellung mit Stellentyp-Soll-Matrix (inkl. optionaler Kommazahlen):** Im Admin-Bereich eine Schicht einmalig anlegen und direkt für alle Stellentypen das Soll (z. B. `0,5`, `1`, `1,5`, `3`) ausfüllen (`Zeitanteil`- oder `Kopfzahl`-Wertung im Admin wählbar).
+- **Klassische `Mitarbeiter × Tage`-Matrix-Ansicht (`⊞ Matrix`):** Gruppiert nach Rolle mit fixierter Namens- & `Ist/Soll`-Spalte, Soll-/Ist-Ampel-Fußzeile pro Rolle, **Rollen-Filter-Pills** und dezenter **Schichttyp-Farbcodierung** (Light & Dark Mode).
+- **Quick-Paint-Leiste über der Matrix:** Pinsel wählen (`Tag`, `24h`, `Nacht`, `Rufbereitschaft`, `Urlaub`, `ZA`, `Seminar`, `Krankenstand`, `Löschen`) und Zellen direkt anklicken (mit KA-AZG-Prüfung).
+- **1-Klick-Krankenstands- & Ausfall-Assistent (`🤒`):** Erfasst mehrtägige Krankmeldungen, setzt betroffene Dienste im Ist-Stand auf Ausfall (Originalplan bleibt erhalten) und bietet sofort Top-Einspringer sowie anonyme Partner-Anfragen.
+- **Mitarbeiter-Speed:** Suche/Filter (Rolle, Voll-/Teilzeit, Springer, Opt-Out), Inline-Editing (`%` & `Opt-Out`), **`+ Abw.`**-Button für schnelle Mehrtages-Abwesenheiten und **CSV-/Excel-Mitarbeiterimport** inkl. Vorlage.
+- **Entschlackte Testdaten & 100-%-Auto-Soll-Cap:** Werktags-Soll LKH Bregenz auf realistische `8 Personen/Tag` (`1 OA`, `2 FA`, `1 AA`, `3 DGKP Anästhesie`, `1 DGKP AWR`) angepasst; Auto-Planer verplant standardmäßig **niemanden über 100 % Monats-Soll**.
+
+## Highlights aus v2.2
 - **Springer-Spitäler je Mitarbeiter (`springerHospitalIds`):** Im Mitarbeiter-Formular als Checkboxen pflegbar; die anonyme Verbund-Matrix zählt nur freigegebene Springer als verfügbaren Pool, und im Einspring-Finder werden Springer priorisiert.
 - **Klickbare Gaps-, Überschuss- & Konflikt-Filter:** Klick auf die KPI-Karten filtert den Dienstplan (Tagesliste & Kalenderwochen) direkt auf genau diese Tage (mit aktiver Filter-Leiste & 1-Klick-Aufheben).
 - **Kalenderwochen-Ansicht (1 Woche/Zeile):** Spalten `KW | Mo | Di | Mi | Do | Fr | Sa | So` inkl. kompakter Dienst-Chips, Drag & Drop, Ziel-Ampeln und Feiertags-Markierung.

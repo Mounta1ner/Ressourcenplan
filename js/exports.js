@@ -18,7 +18,9 @@ import {
   getMonthDates,
   getShiftIntervals,
   getTimestampSlug,
-  pad2
+  pad2,
+  round2,
+  uid
 } from "./utils.js";
 
 function envTag(env) {
@@ -379,4 +381,122 @@ export function exportEmployeeIcs(state, empId, ym, env) {
   const blob = new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
   downloadBlob(blob, filename);
   return filename;
+}
+
+/**
+ * 6. CSV-Vorlage für schnellen Mitarbeiter-Massenimport.
+ */
+export function downloadEmployeeImportTemplate() {
+  const rows = [
+    "Name;Kuerzel;Rolle;Anstellung_Pct;Skills;Opt_Out;ZA_Start",
+    "OA Dr. Anna Muster;AM;OA Anästhesie;100;Notarzt, Intensiv;Ja;4",
+    "FA Dr. Lukas Beispiel;LB;FA Anästhesie;80;Regionalanästhesie;Nein;0",
+    "Maria Pflege, DGKP;MP;DGKP Anästhesie;75;Anästhesie-Sonderausbildung;Nein;6.5"
+  ];
+  const blob = new Blob(["\uFEFF" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  downloadBlob(blob, "mitarbeiter-vorlage.csv");
+  return "mitarbeiter-vorlage.csv";
+}
+
+function normalizeImportedEmployeeRow(row, stammhausId, fullTimeMonthlyHours) {
+  const get = (...keys) => {
+    for (const k of keys) {
+      for (const rk of Object.keys(row)) {
+        if (rk.trim().toLowerCase() === k.toLowerCase()) return row[rk];
+      }
+    }
+    return "";
+  };
+
+  const name = String(get("Name", "Mitarbeiter", "Vollname") || "").trim();
+  if (!name) return null;
+  const rawShort = String(get("Kuerzel", "Kürzel", "Short", "Code") || "").trim();
+  const short = (rawShort || name.split(/\s+/).map(p => p[0] || "").join("").slice(0, 4)).toUpperCase();
+  const jobType = String(get("Rolle", "Stellentyp", "JobType", "Job") || "FA Anästhesie").trim();
+  const pctRaw = String(get("Anstellung_Pct", "Anstellung", "Prozent", "%") || "100").replace(",", ".");
+  const percent = Math.max(10, Math.min(100, Number(pctRaw) || 100));
+  const skillsRaw = String(get("Skills", "Qualifikationen") || "");
+  const skills = skillsRaw.split(/[,|]/).map(s => s.trim()).filter(Boolean);
+  const optOutRaw = String(get("Opt_Out", "OptOut", "Opt-Out") || "").trim().toLowerCase();
+  const optOut = ["ja", "yes", "true", "1", "x"].includes(optOutRaw);
+  const zaRaw = String(get("ZA_Start", "ZA", "ZA_Saldo") || "0").replace(",", ".");
+  const initialZaHours = Number(zaRaw) || 0;
+  const monthlyHours = round2((Number(fullTimeMonthlyHours || 173) * percent) / 100);
+
+  return {
+    id: uid("emp"),
+    name,
+    short,
+    stammhausId,
+    jobType,
+    skills,
+    springerHospitalIds: [],
+    percent,
+    monthlyHours,
+    monthlyHoursManual: false,
+    initialZaHours,
+    optOut,
+    archived: false
+  };
+}
+
+/**
+ * Parst eine CSV-Textzeichenkette (Semikolon/Komma/Tab automatisch erkannt).
+ */
+export function parseEmployeeCsvText(csvText, stammhausId, fullTimeMonthlyHours = 173) {
+  const clean = String(csvText || "").replace(/^\uFEFF/, "").trim();
+  if (!clean) return [];
+  const lines = clean.split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (lines.length < 2) return [];
+  const headerLine = lines[0];
+  const sep = headerLine.includes(";") ? ";" : headerLine.includes("\t") ? "\t" : ",";
+  const headers = headerLine.split(sep).map(h => h.trim().replace(/^"|"$/g, ""));
+
+  const employees = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(sep).map(c => c.trim().replace(/^"|"$/g, ""));
+    const obj = {};
+    headers.forEach((h, idx) => { obj[h] = cols[idx] ?? ""; });
+    const emp = normalizeImportedEmployeeRow(obj, stammhausId, fullTimeMonthlyHours);
+    if (emp) employees.push(emp);
+  }
+  return employees;
+}
+
+/**
+ * Parst eine hochgeladene .csv- oder .xlsx-Mitarbeiterdatei.
+ */
+export function parseEmployeeImportFile(file, stammhausId, fullTimeMonthlyHours = 173) {
+  return new Promise((resolve, reject) => {
+    const lower = String(file.name || "").toLowerCase();
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Datei konnte nicht gelesen werden."));
+
+    if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+      reader.onload = () => {
+        try {
+          if (typeof window.XLSX === "undefined") {
+            throw new Error("Excel-Bibliothek (SheetJS) nicht geladen.");
+          }
+          const wb = window.XLSX.read(new Uint8Array(reader.result), { type: "array" });
+          const firstSheet = wb.Sheets[wb.SheetNames[0]];
+          const rows = window.XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+          const emps = rows.map(r => normalizeImportedEmployeeRow(r, stammhausId, fullTimeMonthlyHours)).filter(Boolean);
+          resolve(emps);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    } else {
+      reader.onload = () => {
+        try {
+          resolve(parseEmployeeCsvText(String(reader.result || ""), stammhausId, fullTimeMonthlyHours));
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      };
+      reader.readAsText(file, "utf-8");
+    }
+  });
 }

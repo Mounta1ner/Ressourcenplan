@@ -37,6 +37,7 @@ export function createDefaultRules() {
     weeklyFullTimeHours: 40,
     fullTimeMonthlyHours: 173,
     targetHoursMode: "calendar", // "calendar" | "fixed_minus_holidays" | "fixed_raw"
+    fractionalCoverageMode: "time_ratio", // "time_ratio" | "headcount"
     factors: {
       normal: 1.0,
       night: 1.5,
@@ -67,7 +68,7 @@ function createDefaultHospitals() {
  */
 export function createCleanLiveState() {
   return {
-    version: "2.1",
+    version: "2.3",
     env: "live",
     activeAdminHospitalId: "lkh-bregenz",
     hospitals: createDefaultHospitals(),
@@ -154,14 +155,14 @@ export function createTestSeedState(targetYm = DEFAULT_TEST_MONTH) {
 
   const employees = [...bregenzEmployees, ...partnerEmployees];
 
-  // Zeitfenster (LKH Bregenz Mo–So + Partner-Referenzfenster)
+  // Zeitfenster (LKH Bregenz Mo–So – realistisch entschlackt: 8 Personen/Werktag + 3 am Wochenende)
   // Hinweis: OP-Tagdienst OA beginnt 08:00 (saubere Übergabe nach 24h-Dienst-Ende 08:00 ohne Überlappung)
   const slots = [];
   for (const wd of [1, 2, 3, 4, 5]) {
     slots.push(
-      { id: `sl-bz-oa-${wd}`, hospitalId: "lkh-bregenz", weekday: wd, name: "OP-Tagdienst OA", start: "08:00", end: "16:30", jobType: "OA Anästhesie", requiredSkill: "", target: 2, isStandby: false, skipOnHolidays: true },
+      { id: `sl-bz-oa-${wd}`, hospitalId: "lkh-bregenz", weekday: wd, name: "OP-Tagdienst OA", start: "08:00", end: "16:30", jobType: "OA Anästhesie", requiredSkill: "", target: 1, isStandby: false, skipOnHolidays: true },
       { id: `sl-bz-fa-${wd}`, hospitalId: "lkh-bregenz", weekday: wd, name: "OP-Tagdienst FA", start: "07:30", end: "16:00", jobType: "FA Anästhesie", requiredSkill: "", target: 2, isStandby: false, skipOnHolidays: true },
-      { id: `sl-bz-aa-${wd}`, hospitalId: "lkh-bregenz", weekday: wd, name: "OP-Tagdienst AA", start: "07:30", end: "16:00", jobType: "AA Anästhesie", requiredSkill: "", target: 2, isStandby: false, skipOnHolidays: true },
+      { id: `sl-bz-aa-${wd}`, hospitalId: "lkh-bregenz", weekday: wd, name: "OP-Tagdienst AA", start: "07:30", end: "16:00", jobType: "AA Anästhesie", requiredSkill: "", target: 1, isStandby: false, skipOnHolidays: true },
       { id: `sl-bz-dg-${wd}`, hospitalId: "lkh-bregenz", weekday: wd, name: "Anästhesiepflege OP", start: "07:00", end: "15:30", jobType: "DGKP Anästhesie", requiredSkill: "", target: 3, isStandby: false, skipOnHolidays: true },
       { id: `sl-bz-aw-${wd}`, hospitalId: "lkh-bregenz", weekday: wd, name: "Aufwachraum / Intensiv", start: "07:00", end: "15:30", jobType: "DGKP Aufwachraum / Intensiv", requiredSkill: "", target: 1, isStandby: false, skipOnHolidays: true }
     );
@@ -279,15 +280,15 @@ export function createTestSeedState(targetYm = DEFAULT_TEST_MONTH) {
 
   // Exakte Ziel-Anpassungen (3 Gaps & 5 Überschuss-Tage)
   const gapOverrides = {
-    "2027-01-12|OA Anästhesie": 1,     // Gap 1: 1/2 (-1)
+    "2027-01-12|FA Anästhesie": 1,     // Gap 1: 1/2 (-1)
     "2027-01-19|DGKP Anästhesie": 2,   // Gap 2: 2/3 (-1)
     "2027-01-28|FA Anästhesie": 1      // Gap 3: 1/2 (-1)
   };
   const overOverrides = {
-    "2027-01-08|FA Anästhesie": 3,     // Überschuss 1: 3/2 (+1)
-    "2027-01-14|OA Anästhesie": 3,     // Überschuss 2: 3/2 (+1)
+    "2027-01-08|OA Anästhesie": 2,     // Überschuss 1: 2/1 (+1)
+    "2027-01-14|FA Anästhesie": 3,     // Überschuss 2: 3/2 (+1)
     "2027-01-15|DGKP Anästhesie": 4,   // Überschuss 3: 4/3 (+1)
-    "2027-01-21|AA Anästhesie": 3,     // Überschuss 4: 3/2 (+1)
+    "2027-01-21|AA Anästhesie": 2,     // Überschuss 4: 2/1 (+1)
     "2027-01-26|DGKP Anästhesie": 4    // Überschuss 5: 4/3 (+1)
   };
 
@@ -303,9 +304,9 @@ export function createTestSeedState(targetYm = DEFAULT_TEST_MONTH) {
       assignRoleShifts(dateStr, "lkh-bregenz", "DGKP Aufwachraum / Intensiv", 1, "normal", "07:00", "15:30", "", "WE-AWR / Intensiv");
     } else if (!isHol) {
       const rolesCfg = [
-        { role: "OA Anästhesie", base: 2, start: "08:00", end: "16:30" },
+        { role: "OA Anästhesie", base: 1, start: "08:00", end: "16:30" },
         { role: "FA Anästhesie", base: 2, start: "07:30", end: "16:00" },
-        { role: "AA Anästhesie", base: 2, start: "07:30", end: "16:00" },
+        { role: "AA Anästhesie", base: 1, start: "07:30", end: "16:00" },
         { role: "DGKP Anästhesie", base: 3, start: "07:00", end: "15:30" },
         { role: "DGKP Aufwachraum / Intensiv", base: 1, start: "07:00", end: "15:30" }
       ];
@@ -406,14 +407,14 @@ export function createTestSeedState(targetYm = DEFAULT_TEST_MONTH) {
       requestingHospitalId: "lkh-bregenz",
       targetHospitalId: "kh-dornbirn",
       date: "2027-01-12",
-      slotName: "OP-Tagdienst OA",
+      slotName: "OP-Tagdienst FA",
       shiftType: "normal",
-      start: "08:00",
-      end: "16:30",
-      role: "OA Anästhesie",
+      start: "07:30",
+      end: "16:00",
+      role: "FA Anästhesie",
       requiredSkill: "",
       status: "offen",
-      note: "Deckung OA-Gap am Dienstag wegen ZA-Übertrag aus Dezember.",
+      note: "Deckung FA-Gap am Dienstag wegen Ausfall.",
       assignedEmployeeId: null,
       responseNote: ""
     },
@@ -454,7 +455,7 @@ export function createTestSeedState(targetYm = DEFAULT_TEST_MONTH) {
   ];
 
   return {
-    version: "2.1",
+    version: "2.3",
     env: "test",
     activeAdminHospitalId: "lkh-bregenz",
     hospitals,
@@ -505,6 +506,7 @@ export function validateAndNormalizeBackup(parsed, targetEnv = "live") {
     targetHoursMode: ["calendar", "fixed_minus_holidays", "fixed_raw"].includes(r.targetHoursMode)
       ? r.targetHoursMode
       : "calendar",
+    fractionalCoverageMode: r.fractionalCoverageMode === "headcount" ? "headcount" : "time_ratio",
     factors: {
       normal: Number(r.factors?.normal) || 1.0,
       night: Number(r.factors?.night) || legacySpecial,
@@ -537,7 +539,7 @@ export function validateAndNormalizeBackup(parsed, targetEnv = "live") {
     : structuredClone(DEFAULT_CUSTOM_HOLIDAYS);
 
   return {
-    version: "2.1",
+    version: "2.3",
     env: targetEnv,
     activeAdminHospitalId: defaultAdminHosp,
     hospitals,
@@ -570,7 +572,7 @@ export function validateAndNormalizeBackup(parsed, targetEnv = "live") {
           end: String(sl.end || "16:00"),
           jobType: String(sl.jobType || "Facharzt"),
           requiredSkill: String(sl.requiredSkill || ""),
-          target: Math.max(1, Number(sl.target) || 1),
+          target: Math.max(0.25, Number(sl.target) || 1),
           isStandby: Boolean(sl.isStandby),
           skipOnHolidays: Boolean(sl.skipOnHolidays)
         }))

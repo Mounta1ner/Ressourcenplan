@@ -73,6 +73,7 @@ export function generateAutoScheduleProposal(state, hospitalId, targetYm, option
   const {
     replaceExistingAuto = true,
     respectWishes = true,
+    capAtMonthlyTarget = true,
     maxRebalanceIterations = 3
   } = options;
 
@@ -124,7 +125,7 @@ export function generateAutoScheduleProposal(state, hospitalId, targetYm, option
   }
 
   const demandEntries = getSlotDemandEntries(workingState, hospitalId, targetYm);
-  const maxTarget = demandEntries.reduce((m, e) => Math.max(m, e.target), 0);
+  const maxTarget = Math.ceil(demandEntries.reduce((m, e) => Math.max(m, e.target), 0));
   const proposedIds = new Set();
 
   // O(1)-Slot-Zähler initialisieren (vermeidet teure recomputes in inneren Schleifen)
@@ -181,6 +182,13 @@ export function generateAutoScheduleProposal(state, hospitalId, targetYm, option
 
       const curW = weightedMap.get(emp.id) || 0;
       const effTarget = targetMap.get(emp.id) || 152;
+      const candVal = calculateShiftValuation(cand, rules, customHolidays, emp);
+
+      // Über 100 % des effektiven Monats-Solls nur manuell verplanen!
+      if (capAtMonthlyTarget && effTarget > 0 && curW + candVal.weightedHours > effTarget + 0.01) {
+        continue;
+      }
+
       const ratio = effTarget > 0 ? curW / effTarget : curW / 152;
 
       let score = ratio * 1000;
@@ -379,7 +387,10 @@ export function generateAutoScheduleProposal(state, hospitalId, targetYm, option
     `${existingAbsences.length} eingetragene Abwesenheiten (Urlaub, Seminar, ZA, …) im Zielmonat respektiert.`,
     rebalanceMoves > 0
       ? `Ausgleichs-Iteration (${rebalanceIterationsRun}×): ${rebalanceMoves} Schicht(en) von stärker besetzten Tagen umverteilt, um totale 0-Besetzungen zu vermeiden.`
-      : `Ausgleichs-Iteration (${rebalanceIterationsRun}×): ${zeroCoveredSlots === 0 ? "Keine totalen Unterbesetzungen (0/target) vorhanden." : "Keine weitere regelkonforme Umverteilung möglich."}`
+      : `Ausgleichs-Iteration (${rebalanceIterationsRun}×): ${zeroCoveredSlots === 0 ? "Keine totalen Unterbesetzungen (0/target) vorhanden." : "Keine weitere regelkonforme Umverteilung möglich."}`,
+    capAtMonthlyTarget
+      ? "100-%-Monats-Soll-Limit aktiv: kein Mitarbeiter wurde automatisch über 100 % verplant (Überplanung nur manuell)."
+      : "100-%-Monats-Soll-Limit deaktiviert: Mitarbeiter dürfen automatisch über 100 % verplant werden."
   ];
 
   return {
