@@ -250,8 +250,10 @@
           <span class="guide-step-num">3</span>
           <h3>Planen, prüfen &amp; exportieren</h3>
           <p>
-            Erstellen Sie Dienste einzeln oder als <strong>Mo–So-Serie</strong>, verschieben Sie per <strong>Drag &amp; Drop</strong> oder <code>⇄</code>,
-            beheben Sie Gaps per <code>🔎</code>/<code>📨</code> und sichern Sie regelmäßig ein <strong>JSON-Backup</strong> bzw. exportieren Sie <code>.xlsx</code>, <code>.png</code> oder <code>.ics</code>.
+            Nutzen Sie <strong>⊞ Matrix</strong> mit <strong>Quick-Paint</strong>, <strong>✨ Auto-Vorschlag</strong> (max. 100 % Monats-Soll) oder
+            Serien-Erstellung (<code>Mo–So</code>). Verschieben Sie per <strong>Drag &amp; Drop</strong> / <code>⇄</code>, reagieren Sie bei Ausfällen
+            per <strong>🤒 Krankenstands-Assistent</strong> oder <code>🔎</code>/<code>📨</code> und sichern Sie regelmäßig ein <strong>JSON-Backup</strong>
+            (plus <code>.xlsx</code>, <code>.png</code>, <code>.ics</code>).
           </p>
         </div>
       </div>
@@ -306,12 +308,13 @@
           </div>
 
           <div class="gap-card">
-            <h3>4. Rufbereitschaft, Abwesenheiten, ZA &amp; Soll/Ist</h3>
+            <h3>4. Rufbereitschaft, Abwesenheiten, ZA &amp; Auto-Planung</h3>
             <ul>
               <li><strong>Rufbereitschaft:</strong> Separat gestrichelt dargestellt; zählt <strong>erst bei eingetragenem Realeinsatz</strong> als KA-AZG-Arbeitszeit und löst sofort eine Ruhezeit-Neuberechnung aus.</li>
-              <li><strong>Abwesenheiten:</strong> Urlaub (<code>U</code>), Zeitausgleich (<code>ZA</code>), Krankenstand (<code>KS</code>) und Fortbildung (<code>FB</code>).</li>
-              <li><strong>ZA-Konto-Kopplung:</strong> Berechnet <code>Start-Saldo (Vormonat) + (Wertungszeit − Eff. Soll) − ZA-Abzug</code> und weist <strong>offene Rest-Sollstunden</strong> für jeden Mitarbeiter aus.</li>
-              <li><strong>Soll-/Ist-Abgleich:</strong> Nachträgliche Überzeit, Ausfall oder geänderte Ist-Zeiten können je Dienst gespeichert werden – die ursprüngliche Soll-Planung bleibt erhalten.</li>
+              <li><strong>Spital-Abwesenheiten:</strong> Urlaub (<code>U</code>), Zeitausgleich (<code>ZA</code>), Krankenstand (<code>KS</code>), Fortbildung (<code>FB</code>), <strong>Seminar / Kongress</strong> (<code>Sem</code>), <strong>Pflegefreistellung</strong> (<code>PF</code>), <strong>Sonderurlaub</strong> (<code>SU</code>), <strong>Bildungsurlaub</strong> (<code>BU</code>), <strong>Mutterschutz / Karenz / Papamonat</strong> (<code>KZ</code>) und <strong>Betriebsrat</strong> (<code>BR</code>).</li>
+              <li><strong>ZA-Konto-Kopplung:</strong> Berechnet <code>Start-Saldo (Vormonat) + (Wertungszeit − Eff. Soll) − ZA-Abzug</code> und weist <strong>offene Rest-Sollstunden</strong> aus.</li>
+              <li><strong>Auto-Vorschlag &amp; Komma-Soll:</strong> Der Auto-Vorschlag stoppt hart bei <strong>100 % Monats-Soll</strong> (Überplanung bleibt bewusst manuell), respektiert Vormonats-Ruhezeiten &amp; Abwesenheiten und gleicht Engpässe iterativ aus. Optionale <strong>Kommazahlen</strong> im Schicht-Soll (z. B. <code>1,5</code>) unterstützen den umschaltbaren Modus <em>Zeitanteil</em> vs. <em>Kopfzahl</em>.</li>
+              <li><strong>Soll-/Ist-Abgleich:</strong> Nachträgliche Überzeit, Ausfall oder geänderte Ist-Zeiten werden je Dienst dokumentiert – der ursprüngliche Soll-Plan bleibt erhalten.</li>
             </ul>
             <div class="formula-box">
               <strong>Beispiel Ostermontag-Tagdienst (08:00 – 16:00):</strong><br>
@@ -337,9 +340,9 @@
               <tr>
                 <td><strong>Dienstplan</strong></td>
                 <td>
-                  Monats- (Tagesliste), <strong>Kalenderwochen- (1 Woche/Zeile)</strong> &amp; Einzelwochen-Ansicht, 25-Monats-Dropdown (<code>−12/+12</code>) + <code>◀ / ▶</code>-Monatsstepper.
-                  Klickbare KPI-Filter für <strong>Gaps</strong>, <strong>Überschuss</strong> &amp; <strong>Konflikte</strong>, einklappbare Liste für offene Rest-Sollstunden.
-                  <strong>✨ Auto-Vorschlag</strong> (2-Phasen mit Ausgleichs-Iteration, berücksichtigt Vormonat, Urlaube &amp; Seminare), Serien-Erstellung (<code>Mo–So</code>), Drag &amp; Drop, <code>⇄</code> Verschieben/Tauschen, Kopieren, Einspring-Finder (<code>🔎</code>) &amp; Gap-Anfrage (<code>📨</code>).
+                  <strong>4 Ansichten:</strong> <strong>⊞ Matrix (MA × Tage)</strong> (nach Rolle gruppiert, sticky Namen &amp; Ist/Soll, Rollen-Deckungs-Footer), <strong>▦ Kalenderwochen</strong> (1 Woche/Zeile), <strong>☰ Tagesliste</strong> &amp; <strong>◫ Einzelwoche</strong> – plus 25-Monats-Dropdown (<code>−12/+12</code>) und <code>◀ / ▶</code>-Monatsstepper.
+                  <strong>Rollen-Filter-Pills</strong>, klare <strong>Schichttyp-Farbcodierung</strong> und <strong>Quick-Paint-Leiste</strong> über der Matrix (<code>👆 Details</code> vs. 1-Klick-Pinsel mit Live-KA-AZG-Prüfung).
+                  Klickbare KPI-Filter für <strong>Gaps</strong>, <strong>Überschuss</strong> &amp; <strong>Konflikte</strong>, offene Rest-Sollstunden, <strong>✨ Auto-Vorschlag</strong> (max. <strong>100 %</strong> Monats-Soll, 2-Phasen mit Ausgleichs-Iteration), <strong>🤒 1-Klick Krankenstands- &amp; Ausfall-Assistent</strong> (mehrtägiger KS + sofortige interne Ersatzkandidaten &amp; anonyme Verbund-Anfragen), Serien-Erstellung (<code>Mo–So</code>), Drag &amp; Drop, <code>⇄</code> Verschieben/Tauschen, Einspring-Finder (<code>🔎</code>) &amp; Gap-Anfrage (<code>📨</code>).
                 </td>
                 <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="plan">Öffnen</button></td>
               </tr>
@@ -347,6 +350,7 @@
                 <td><strong>Ressourcen-Anfragen &amp; Verbund</strong></td>
                 <td>
                   <strong>Datenschutzgerechte Verbund-Matrix:</strong> Für fremde Spitäler werden nur anonymisierte Rollen-Salden (<code>+N</code>, <code>±0</code>, <code>−N</code> &amp; freie Pool-Anzahl) gezeigt – niemals Namen oder Kürzel.
+                  Im anonymen Pool zählen ausschließlich Mitarbeiter, die explizit als <strong>Springer</strong> für das anfragende Spital hinterlegt sind.
                   Eingehende Anfragen prüft das Ziel-Spital intern gegen KA-AZG &amp; Skills und genehmigt (bucht automatisch den Verleih-Dienst) oder lehnt begründet ab.
                 </td>
                 <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="requests">Öffnen</button></td>
@@ -354,15 +358,16 @@
               <tr>
                 <td><strong>Mitarbeiter &amp; Wünsche</strong></td>
                 <td>
-                  Vollständiges CRUD für das eigene Admin-Haus (Name, Kürzel, Stammhaus, Rolle, Skills, <code>%</code>, Soll-Basis / manuell, ZA-Start-Saldo, Opt-Out, Archivieren, <code>.ics</code>-Kalenderexport).
-                  Erfassung von <em>Wunsch-Frei</em> (erzeugt gelbe Soft-Warnung bei Verplanung) und <em>Wunsch-Dienst</em>. Fremde Spitäler erscheinen nur als anonyme Kopfzahl.
+                  Vollständiges CRUD für das eigene Admin-Haus (Name, Kürzel, Stammhaus, <strong>Springer-Spitäler</strong>, Rolle, Skills, <code>%</code>, Soll-Basis / manuell, ZA-Start-Saldo, Opt-Out, Archivieren, <code>.ics</code>-Kalenderexport).
+                  <strong>Suche &amp; Filter</strong> (Rolle, Vollzeit/Teilzeit, Springer, Opt-Out), <strong>Inline-Editing</strong> (<code>%</code> &amp; <code>Opt-Out</code> direkt in der Tabelle), <strong><code>+ Abw.</code>-Schnellbutton</strong> für mehrtägige Urlaube/Seminare sowie <strong>CSV-/Excel-Mitarbeiterimport</strong> inkl. 1-Klick-Vorlage.
+                  Erfassung von <em>Wunsch-Frei</em> (gelbe Soft-Warnung bei Verplanung) und <em>Wunsch-Dienst</em>. Fremde Spitäler erscheinen nur als anonyme Kopfzahl.
                 </td>
                 <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="employees">Öffnen</button></td>
               </tr>
               <tr>
                 <td><strong>Admin &amp; Regeln</strong></td>
                 <td>
-                  Zentrale Pflege aller Parameter ohne hartkodierte Werte: KA-AZG-Limits, Durchrechnungswoche, Feiertags-Sollmodus, Faktoren-Matrix (<code>1,0 / 1,5 / 2,0</code>), Pausen je Schichttyp, Zeitfenster &amp; Ziel-Belegungen (<code>Mo–So</code>-Mehrfachauswahl &amp; Kopieren), Spitäler/Abteilungen, Feiertagskalender inkl. Soll-Abzugsgewicht sowie lokales JSON-Backup.
+                  Zentrale Pflege aller Parameter ohne hartkodierte Werte: KA-AZG-Limits, Durchrechnungswoche, Feiertags-Sollmodus, <strong>Deckungsmodus bei Komma-Soll</strong> (<em>Zeitanteil</em> vs. <em>Kopfzahl</em>), Faktoren-Matrix (<code>1,0 / 1,5 / 2,0</code>), Pausen je Schichttyp, <strong>Schicht-Erstellung mit Stellentyp-Soll-Matrix</strong> (eine Schicht + Soll-Felder für alle Rollen auf einmal, optional mit Kommazahlen wie <code>0,5</code> / <code>1,5</code>, <code>Mo–So</code>-Mehrfachauswahl &amp; Kopieren), Spitäler/Abteilungen, Feiertagskalender inkl. Soll-Abzugsgewicht sowie lokales JSON-Backup.
                 </td>
                 <td><button type="button" class="btn btn-sm btn-soft" data-jump-tab="admin">Öffnen</button></td>
               </tr>
@@ -391,7 +396,7 @@
               <tr>
                 <td><strong>Exporte &amp; Speicherung</strong></td>
                 <td>
-                  100 % im Browser mit <code>LIVE</code>/<code>TEST</code> im Dateinamen: <strong>JSON-Backup</strong> (inkl. Validierung, Zielumgebungs-Bestätigung &amp; v0.1/v2.0→v2.1-Migration), <strong>PNG-Export</strong> (Dienstplan &amp; Mitarbeiterübersicht im aktiven Theme), <strong>3-Blatt-Excel (<code>.xlsx</code>)</strong> (<code>Dienstplan</code>, <code>Mitarbeiter_Uebersicht</code>, <code>Verrechnung_Verleihung</code>), <strong><code>.ics</code>-Kalender</strong> je Mitarbeiter und <strong>Druckansicht</strong>.
+                  100 % im Browser mit <code>LIVE</code>/<code>TEST</code> im Dateinamen: <strong>JSON-Backup</strong> (inkl. Validierung, Zielumgebungs-Bestätigung &amp; v0.1–v2.3-Migration), <strong>CSV-/Excel-Mitarbeiterimport</strong>, <strong>PNG-Export</strong> (Dienstplan &amp; Mitarbeiterübersicht im aktiven Theme), <strong>3-Blatt-Excel (<code>.xlsx</code>)</strong> (<code>Dienstplan</code>, <code>Mitarbeiter_Uebersicht</code>, <code>Verrechnung_Verleihung</code>), <strong><code>.ics</code>-Kalender</strong> je Mitarbeiter und <strong>Druckansicht</strong>.
                 </td>
                 <td><span class="pill pill-muted">Topbar / Plan</span></td>
               </tr>
